@@ -17,7 +17,7 @@ import os
 import json
 import logging
 import asyncio
-from typing import Any, Dict, Optional, List, Sequence
+from typing import Tuple, Any, Dict, Optional, List, Sequence
 from functools import wraps
 from datetime import datetime, timedelta, timezone
 
@@ -263,127 +263,214 @@ def build_search_criteria(
     }
 
 
+def to_date(value) -> Optional[datetime]:
+    """Date de l'API : timestamp en millisecondes (entier ou chaîne) ou chaîne ISO-8601."""
+    if value is None or value == "":
+        return None
+    if isinstance(value, (int, float)) or (isinstance(value, str) and value.lstrip("-").isdigit()):
+        return epoch_ms_to_date(value)
+    try:
+        return datetime.strptime(str(value)[:10], "%Y-%m-%d")
+    except ValueError:
+        return None
+
+
+def clean_html(texte: str) -> str:
+    """Retire les balises HTML et décode les entités courantes."""
+    import re
+    import html
+    texte = re.sub(r'<br\s*/?>|</p>', '\n', texte or '')
+    texte = re.sub(r'<[^>]+>', '', texte)
+    texte = html.unescape(texte).replace('\u00a0', ' ')
+    return re.sub(r'\n{3,}', '\n\n', texte).strip()
+
+
+def article_url(article: Dict, date: Optional[str] = None) -> str:
+    """Lien Légifrance d'un article : /codes pour un code, /loda pour une loi ou un décret."""
+    titles = article.get("textTitles") or []
+    nature = (titles[0].get("nature") if titles and isinstance(titles[0], dict) else "") or ""
+    base = "codes" if nature.upper() == "CODE" or not nature else "loda"
+    url = f"https://www.legifrance.gouv.fr/{base}/article_lc/{article.get('id')}"
+    return f"{url}/{date}" if date else url
+
+
+def _format_links(title: str, links: Any, limit: int = 30) -> List[str]:
+    """Liens d'un article (modification, concordance, citation) : une ligne chacun."""
+    if not links:
+        return []
+    out = [f"\n## {title}\n"]
+    for lien in links[:limit]:
+        if not isinstance(lien, dict):
+            continue
+        parts = []
+        sens = lien.get("linkOrientation")
+        kind = lien.get("linkType")
+        if kind:
+            parts.append(f"{kind}{' (' + sens + ')' if sens else ''}")
+        if lien.get("textTitle"):
+            parts.append(lien["textTitle"])
+        if lien.get("articleNum"):
+            parts.append(f"art. {lien['articleNum']}")
+        for key, label in (("dateSignaTexte", "signé le"), ("datePubliTexte", "publié le"),
+                           ("datePubli", "publié le"), ("dateDebutCible", "effet au"),
+                           ("dateDebut", "à partir du")):
+            d = to_date(lien.get(key))
+            if d:
+                parts.append(f"{label} {format_date(d)}")
+        if lien.get("articleId"):
+            parts.append(f"`{lien['articleId']}`")
+        out.append(f"- {' — '.join(parts)}")
+    if len(links) > limit:
+        out.append(f"- … {len(links) - limit} autres")
+    return out
+
+
 def format_article_response(article_data: Dict) -> str:
     """
-    Formate la réponse de l'API getArticle en texte lisible avec métadonnées.
-    
-    Args:
-        article_data: Données brutes de l'article retournées par l'API
-        
-    Returns:
-        str: Texte formaté avec le contenu et les métadonnées de l'article
+    Formate un article (réponse de /consult/getArticle ou une version de getArticleByCid).
+
+    Rend les champs de l'objet Article du swagger : texte, état et dates de la version,
+    texte de rattachement et emplacement, nota (souvent les règles d'entrée en vigueur),
+    liens de modification (textes qui ont créé ou modifié l'article), liens de
+    concordance (anciens ou nouveaux numéros) et liens de citation.
     """
     if "error" in article_data:
         return f"❌ Erreur: {article_data['error']}"
-    
-    # Extraire l'article (peut être dans 'article' ou directement à la racine)
-    article = article_data.get("article", article_data)
-    
-    # Construire le formatage
-    lines = ["# 📜 Article de loi - Légifrance\n"]
-    
-    # Identifiants
-    article_id = article.get("id", "N/A")
-    cid = article.get("cid", "N/A")
-    lines.append(f"**ID technique**: `{article_id}`")
-    lines.append(f"**CID**: `{cid}`")
-    
-    # Numéro d'article
-    num = article.get("num", article.get("numero", ""))
-    if num:
-        lines.append(f"**Numéro**: {num}")
-    
-    # Titre/Intitulé
-    titre = article.get("titre", article.get("intitule", ""))
-    if titre:
-        lines.append(f"**Titre**: {titre}")
-    
-    # État de l'article
-    etat = article.get("etat", article.get("articleVersions", [{}])[0].get("etat", "") if article.get("articleVersions") else "")
+
+    article = article_data.get("article", article_data) or {}
+    lines = ["# 📜 Article - Légifrance\n"]
+
+    lines.append(f"**ID technique**: `{article.get('id', 'N/A')}`")
+    lines.append(f"**CID**: `{article.get('cid', 'N/A')}`")
+    if article.get("num"):
+        lines.append(f"**Numéro**: {article['num']}")
+
+    titles = article.get("textTitles") or []
+    if titles and isinstance(titles[0], dict):
+        t = titles[0]
+        titre = t.get("titreLong") or t.get("titre")
+        if titre:
+            lines.append(f"**Texte**: {titre}" + (f" (`{t.get('cid') or t.get('id')}`)" if t.get('cid') or t.get('id') else ""))
+    if article.get("fullSectionsTitre") or article.get("sectionParentTitre"):
+        lines.append(f"**Emplacement**: {clean_html(article.get('fullSectionsTitre') or article.get('sectionParentTitre'))}")
+
+    etat = article.get("etat")
     if etat:
         etat_labels = {
             "VIGUEUR": "✅ En vigueur",
             "ABROGE": "❌ Abrogé",
-            "MODIFIE": "🔄 Modifié",
+            "MODIFIE": "🔄 Modifié (version remplacée)",
             "VIGUEUR_DIFF": "⏳ En vigueur différée",
-            "PERIME": "⚠️ Périmé"
+            "ABROGE_DIFF": "⏳ Abrogation différée",
+            "PERIME": "⚠️ Périmé",
+            "MODIFIE_MORT_NE": "⚠️ Version mort-née (jamais entrée en vigueur)",
         }
         lines.append(f"**État**: {etat_labels.get(etat, etat)}")
-    
-    # Dates
-    date_debut = article.get("dateDebut", article.get("dateDebutVersion", ""))
-    date_fin = article.get("dateFin", article.get("dateFinVersion", ""))
-    if date_debut:
-        lines.append(f"**Date de début**: {date_debut}")
-    if date_fin:
-        lines.append(f"**Date de fin**: {date_fin}")
-    
-    # Texte de référence (pour les articles de code)
-    texte_ref = article.get("texteRef", "")
-    if texte_ref:
-        lines.append(f"**Texte de référence**: {texte_ref}")
-    
-    # Nature du texte
-    nature = article.get("nature", "")
-    if nature:
-        lines.append(f"**Nature**: {nature}")
-    
-    # Lien Légifrance
-    lien_legifrance = f"https://www.legifrance.gouv.fr/codes/article_lc/{article_id}"
-    lines.append(f"\n**🔗 Lien Légifrance**: {lien_legifrance}")
-    
-    # Contenu de l'article
+
+    debut, fin = to_date(article.get("dateDebut")), to_date(article.get("dateFin"))
+    if debut or fin:
+        lines.append(f"**Version**: du {format_date(debut)} au {format_date(fin)}")
+    if article.get("versionPrecedente"):
+        lines.append(f"**Version précédente**: `{article['versionPrecedente']}`")
+    if article.get("nature"):
+        lines.append(f"**Nature**: {article['nature']}")
+
+    lines.append(f"\n**🔗 Lien Légifrance**: {article_url(article)}")
+
     lines.append("\n---\n")
     lines.append("## Texte de l'article\n")
-    
-    # Le texte peut être dans différents champs selon le type de réponse
-    texte = article.get("texte", "")
-    if not texte:
-        texte = article.get("texteHtml", "")
-    if not texte:
-        # Chercher dans les versions
-        versions = article.get("articleVersions", [])
-        if versions:
-            texte = versions[0].get("texte", versions[0].get("texteHtml", ""))
-    if not texte:
-        texte = article.get("content", article.get("contenu", ""))
-    
-    if texte:
-        # Nettoyer le HTML basique si présent
-        import re
-        texte_clean = re.sub(r'<[^>]+>', '', texte)
-        texte_clean = texte_clean.replace('&nbsp;', ' ').replace('&amp;', '&')
-        texte_clean = texte_clean.replace('&lt;', '<').replace('&gt;', '>')
-        texte_clean = texte_clean.replace('&quot;', '"').replace('&#39;', "'")
-        lines.append(texte_clean.strip())
-    else:
-        lines.append("*Texte non disponible dans la réponse API*")
-    
-    # Notes et observations
-    nota = article.get("nota", article.get("notaHtml", ""))
+    texte = article.get("texte") or article.get("texteHtml") or ""
+    lines.append(clean_html(texte) if texte else "*Texte non disponible dans la réponse API*")
+
+    nota = article.get("notaHtml") or article.get("nota")
     if nota:
         lines.append("\n---\n")
         lines.append("## Nota\n")
-        nota_clean = nota.replace('<p>', '').replace('</p>', '\n')
-        import re
-        nota_clean = re.sub(r'<[^>]+>', '', nota_clean)
-        lines.append(nota_clean.strip())
-    
-    # Liens (articles cités, etc.)
-    liens = article.get("liens", article.get("liensArticle", []))
-    if liens:
-        lines.append("\n---\n")
-        lines.append("## Références\n")
-        for lien in liens[:10]:  # Limiter à 10 liens
-            type_lien = lien.get("typeLien", lien.get("type", ""))
-            cible = lien.get("idCible", lien.get("cible", ""))
-            texte_lien = lien.get("texteCible", lien.get("texte", ""))
-            if texte_lien:
-                lines.append(f"- {type_lien}: {texte_lien} (`{cible}`)")
-            elif cible:
-                lines.append(f"- {type_lien}: `{cible}`")
+        lines.append(clean_html(nota))
+
+    lines += _format_links("Textes qui ont créé, modifié ou abrogé l'article", article.get("lienModifications"))
+    lines += _format_links("Concordances (anciens ou nouveaux numéros)", article.get("lienConcordes"))
+    lines += _format_links("Textes cités par l'article ou qui le citent", article.get("lienCitations"), limit=20)
 
     return "\n".join(lines)
+
+
+def format_search_response(result: Dict, max_extracts: int = 60) -> str:
+    """
+    Formate une réponse de /search (SearchResponseDTO) : textes trouvés et articles
+    cités dans les extraits, chaque article n'apparaissant qu'une fois même s'il
+    figure dans plusieurs versions consolidées du texte.
+    """
+    lines = [f"# Résultats Légifrance : {result.get('totalResultNumber', 0)} résultat(s)\n"]
+    seen = set()
+    doublons = 0
+    for idx, res in enumerate(result.get("results") or [], 1):
+        titles = res.get("titles") or []
+        t = titles[0] if titles and isinstance(titles[0], dict) else {}
+        titre = clean_html(t.get("title") or res.get("text") or "") or "(sans titre)"
+        meta = []
+        for key, label in (("nature", ""), ("etat", "état"), ("num", "n°"), ("nor", "NOR")):
+            val = res.get(key) or t.get(key)
+            if val:
+                meta.append(f"{label} {val}".strip())
+        for key, label in (("dateSignature", "signé le"), ("datePublication", "publié le")):
+            d = to_date(res.get(key))
+            if d and d.year < 2999:  # 2999-01-01 : date « sans fin » de l'API (codes)
+                meta.append(f"{label} {format_date(d)}")
+        tid = t.get("cid") or t.get("id")
+        new_extracts = []
+        had_extracts = False
+        for section in res.get("sections") or []:
+            for ext in section.get("extracts") or []:
+                had_extracts = True
+                eid = ext.get("id")
+                if not eid or eid in seen:
+                    continue
+                seen.add(eid)
+                new_extracts.append((section, ext))
+        if had_extracts and not new_extracts:
+            doublons += 1  # autre version consolidée, mêmes articles que plus haut
+            continue
+        lines.append(f"## {idx}. {titre}" + (f" (`{tid}`)" if tid else ""))
+        if meta:
+            lines.append(f"*{' ; '.join(meta)}*")
+        if t.get("startDate") or t.get("endDate"):
+            lines.append(f"Version du texte : {format_date(to_date(t.get('startDate')))} → {format_date(to_date(t.get('endDate')))}")
+        for section, ext in new_extracts:
+            if len(seen) > max_extracts:
+                break
+            num = ext.get("num") or ext.get("title") or ""
+            periode = ""
+            if ext.get("dateDebut") or ext.get("dateFin"):
+                periode = f", {format_date(to_date(ext.get('dateDebut')))} → {format_date(to_date(ext.get('dateFin')))}"
+            etat = f", {ext['legalStatus']}" if ext.get("legalStatus") else ""
+            lines.append(f"- Article {num} : `{ext.get('id')}`{etat}{periode}")
+            values = [clean_html(v) for v in (ext.get("values") or []) if v]
+            if values:
+                lines.append(f"  > {values[0][:300]}")
+        lines.append("")
+    if doublons:
+        lines.append(f"*{doublons} autre(s) résultat(s) de cette page omis : versions consolidées du même texte, "
+                     f"sans article nouveau.*")
+    if len(seen) > max_extracts:
+        lines.append(f"*Extraits limités à {max_extracts} articles ; format_markdown=false donne la réponse brute.*")
+    lines.append("\n🔗 Cite chaque article avec son lien Légifrance ; recuperer_article ou recuperer_article_a_date donnent son texte.")
+    return "\n".join(lines)
+
+
+def _norm_num(num: Any) -> str:
+    """Numéro d'article comparable : « Article 1er » == « 1 », « L. 221-5 » == « L221-5 »."""
+    import re
+    n = str(num or "").lower().replace("article", "").replace(".", "").replace(" ", "").replace("\u00a0", "")
+    return re.sub(r"^(\d+)(er|ère)$", r"\1", n)
+
+
+def walk_text_articles(node: Dict, path: Tuple[str, ...] = ()):
+    """Articles d'un texte consolidé, dans l'ordre, avec le chemin des sections."""
+    for art in node.get("articles") or []:
+        yield path, art
+    for section in node.get("sections") or []:
+        yield from walk_text_articles(section, path + ((section.get("title") or "").strip(),))
 
 
 # ============================================================================
@@ -421,8 +508,8 @@ def select_version_at_date(versions: List[Dict], date: datetime) -> Optional[Dic
     for version in versions:
         if version.get("etat") == "MODIFIE_MORT_NE":
             continue
-        debut = epoch_ms_to_date(version.get("dateDebut"))
-        fin = epoch_ms_to_date(version.get("dateFin"))
+        debut = to_date(version.get("dateDebut"))
+        fin = to_date(version.get("dateFin"))
         if debut is None:
             continue
         if debut <= date and (fin is None or date < fin):
@@ -433,9 +520,9 @@ def select_version_at_date(versions: List[Dict], date: datetime) -> Optional[Dic
 def format_version_timeline(versions: List[Dict], selected_id: Optional[str]) -> str:
     """Frise de toutes les versions d'un article, la version retenue étant signalée."""
     lines = ["## Toutes les versions de l'article\n"]
-    for version in sorted(versions, key=lambda v: int(v.get("dateDebut") or 0)):
-        debut = format_date(epoch_ms_to_date(version.get("dateDebut")))
-        fin = format_date(epoch_ms_to_date(version.get("dateFin")))
+    for version in sorted(versions, key=lambda v: to_date(v.get("dateDebut")) or datetime.min):
+        debut = format_date(to_date(version.get("dateDebut")))
+        fin = format_date(to_date(version.get("dateFin")))
         marque = " ← version applicable" if version.get("id") == selected_id else ""
         lines.append(f"- `{version.get('id')}` : {debut} → {fin} ({version.get('etat', '')}){marque}")
     return "\n".join(lines)
@@ -513,6 +600,23 @@ CODES_JURIDIQUES = {
     "Code électoral": "CE",
     "Livre des procédures fiscales": "LDPF"
 }
+
+# Valeurs de l'API (swagger Légifrance 2.4.2, CritereDTO.typeRecherche et ChampDTO.typeChamp)
+TYPES_RECHERCHE = ["TOUS_LES_MOTS_DANS_UN_CHAMP", "EXACTE", "UN_DES_MOTS", "AUCUN_DES_MOTS",
+                   "AUCUNE_CORRESPONDANCE_A_CETTE_EXPRESSION"]
+TYPES_CHAMP = ["ALL", "TITLE", "TABLE", "NOR", "NUM", "ADVANCED_TEXTE_ID", "NUM_DELIB", "NUM_DEC",
+               "NUM_ARTICLE", "ARTICLE", "MINISTERE", "VISA", "NOTICE", "VISA_NOTICE", "TRAVAUX_PREP",
+               "SIGNATURE", "NOTA", "NUM_AFFAIRE", "ABSTRATS", "RESUMES", "TEXTE", "ECLI", "NUM_LOI_DEF",
+               "TYPE_DECISION", "NUMERO_INTERNE", "REF_PUBLI", "RESUME_CIRC", "TEXTE_REF", "TITRE_LOI_DEF",
+               "RAISON_SOCIALE", "MOTS_CLES", "IDCC"]
+# Fautes de frappe courantes, corrigées avant l'envoi (anciennes descriptions des outils)
+TYPES_RECHERCHE_ALIASES = {"UN_DES_MOT": "UN_DES_MOTS", "EXACT": "EXACTE"}
+TYPE_RECHERCHE_SCHEMA = {"type": "string", "enum": TYPES_RECHERCHE + list(TYPES_RECHERCHE_ALIASES),
+                         "default": "TOUS_LES_MOTS_DANS_UN_CHAMP"}
+TYPE_CHAMP_SCHEMA = {"type": "string", "enum": TYPES_CHAMP, "default": "ALL"}
+# Facette de date du JORF, au format du swagger : {"facette": "DATE_SIGNATURE", "dates": {start, end}}
+# (l'ancien {"facette": "SIGNATURE_DATE", "valeurs": [...]} provoquait une erreur 500)
+JORF_DATE_FACET = "DATE_SIGNATURE"
 
 EMETTEURS_JORF = [
     "MINISTERE_JUSTICE",
@@ -637,6 +741,8 @@ Workflow recommandé:
 
 Note:
     Si l'article n'existait pas à la date demandée, l'outil le dit et renvoie la frise.
+    Si sa dernière version est abrogée, l'outil cherche son nouveau numéro (ex. 1382 → 1240 du
+    Code civil) ; recuperer_concordances_article donne le détail.
 """,
             inputSchema={
                 "type": "object",
@@ -654,6 +760,66 @@ Note:
             }
         ),
         Tool(
+            name="recuperer_texte_a_date",
+            description="""
+Lit un texte (loi, ordonnance, décret, ou code) dans sa version consolidée à une date,
+ou un seul de ses articles à cette date.
+
+Utile pour une loi hors code (ex. loi n° 89-462 du 6 juillet 1989, LEGITEXT000006069108) :
+l'outil donne l'identifiant LEGIARTI de chaque article à la date, sans passer par la recherche,
+qui renvoie un résultat par version consolidée.
+
+Args:
+    text_id: Identifiant LEGITEXT du texte
+    date: Date de référence (YYYY-MM-DD ; défaut : aujourd'hui)
+    article_num: Numéro de l'article (ex. "24", "8-1", "L221-5") ; absent : le plan du texte
+
+Returns:
+    - Avec article_num : le texte de l'article dans sa version à la date, son état et son LEGIARTI
+    - Sans article_num : le titre, l'état du texte et la liste de ses articles (numéro, LEGIARTI, état)
+
+Note:
+    Un code entier est très long : pour un article de code, recuperer_article_a_date est plus rapide.
+""",
+            inputSchema={
+                "type": "object",
+                "properties": {
+                    "text_id": {"type": "string", "pattern": "^LEGITEXT"},
+                    "date": {"type": "string"},
+                    "article_num": {"type": "string"},
+                    "max_articles": {"type": "integer", "default": 400, "minimum": 1}
+                },
+                "required": ["text_id"]
+            }
+        ),
+        Tool(
+            name="recuperer_concordances_article",
+            description="""
+Retrouve les anciens et les nouveaux numéros d'un article (renumérotation, recodification,
+transfert dans un autre code), et les autres articles qui ont porté le même numéro.
+
+La frise de recuperer_article_a_date suit un numéro : elle s'arrête à l'abrogation quand
+la règle passe sous un autre numéro (ex. art. 1382 devenu 1240 du Code civil en 2016,
+L. 121-17 devenu L. 221-5 du Code de la consommation). Cet outil donne ce lien.
+
+Args:
+    article_id: Identifiant LEGIARTI d'une version de l'article
+    date: Date de référence (YYYY-MM-DD) pour les articles de même numéro (défaut : aujourd'hui)
+
+Returns:
+    - Anciens articles (avant renumérotation) et nouveaux articles, avec leurs identifiants et périodes
+    - Articles ayant porté le même numéro dans d'autres versions du texte
+""",
+            inputSchema={
+                "type": "object",
+                "properties": {
+                    "article_id": {"type": "string"},
+                    "date": {"type": "string"}
+                },
+                "required": ["article_id"]
+            }
+        ),
+        Tool(
             name="rechercher_code",
             description="""
 Recherche des articles juridiques dans les codes de loi français.
@@ -662,7 +828,7 @@ Args:
     search: Termes de recherche (ex: "contrat de travail", "légitime défense")
     code_name: Nom complet du code juridique (ex: "Code civil", "Code du travail", "Code pénal")
     champ: Champ dans lequel rechercher (\"ALL\", \"TITLE\", \"TABLE\", \"NUM_ARTICLE\", \"ARTICLE\")
-    type_recherche: Type de recherche (\"TOUS_LES_MOTS_DANS_UN_CHAMP\", \"EXACTE\", \"UN_DES_MOT\")
+    type_recherche: Type de recherche (\"TOUS_LES_MOTS_DANS_UN_CHAMP\", \"EXACTE\", \"UN_DES_MOTS\", \"AUCUN_DES_MOTS\")
     sort: Tri des résultats (\"PERTINENCE\", \"DATE_DESC\", \"DATE_ASC\")
     max_results: Nombre maximum de résultats (défaut: 10, maximum: 100)
     date_version: Date (YYYY-MM-DD) à laquelle chercher dans les versions du code (défaut: aujourd'hui)
@@ -683,11 +849,12 @@ Note:
                 "properties": {
                     "code_name": {"type": "string"},
                     "search": {"type": "string"},
-                    "champ": {"type": "string", "default": "ALL"},
-                    "type_recherche": {"type": "string", "default": "TOUS_LES_MOTS_DANS_UN_CHAMP"},
+                    "champ": TYPE_CHAMP_SCHEMA,
+                    "type_recherche": TYPE_RECHERCHE_SCHEMA,
                     "sort": {"type": "string", "default": "PERTINENCE"},
-                    "max_results": {"type": "integer", "default": 10},
-                    "date_version": {"type": "string", "description": "Date YYYY-MM-DD des versions à interroger"}
+                    "max_results": {"type": "integer", "default": 10, "minimum": 1, "maximum": 100},
+                    "date_version": {"type": "string", "description": "Date YYYY-MM-DD des versions à interroger"},
+                    "format_markdown": {"type": "boolean", "default": True}
                 },
                 "required": ["code_name", "search"]
             }
@@ -700,11 +867,13 @@ Il faut impérativement citer le contenu trouvé avec le lien officiel fourni pa
 
 Args:
     search: Mots-clés de recherche ou numéro d'article
-    text_id: Le numéro du texte (format AAAA-NUMERO) (optionnel)
+    text_id: Le numéro du texte, tel qu'il figure dans son titre (ex. "89-462", "78-17", "2016-131") (optionnel).
+             Avec un identifiant LEGITEXT et champ="NUM_ARTICLE", renvoie directement l'article en vigueur portant ce numéro.
     champ: Champ de recherche (\"ALL\", \"TITLE\", \"TABLE\", \"NUM_ARTICLE\", \"ARTICLE\")
     sort: Tri des résultats (\"PERTINENCE\", \"PUBLICATION_DATE_DESC\", \"PUBLICATION_DATE_ASC\")
-    type_recherche: Type de recherche (\"TOUS_LES_MOTS_DANS_UN_CHAMP\", \"EXACTE\", \"UN_DES_MOT\")
+    type_recherche: Type de recherche (\"TOUS_LES_MOTS_DANS_UN_CHAMP\", \"EXACTE\", \"UN_DES_MOTS\", \"AUCUN_DES_MOTS\")
     max_results: Nombre de résultats (défaut: 10, maximum: 100)
+    format_markdown: true (défaut) pour une liste lisible, sans doublons d'articles ; false pour la réponse brute
 
 Returns:
     Résultats formatés avec identifiants pour utilisation avec recuperer_article
@@ -712,16 +881,22 @@ Returns:
 Examples:
     - Article 7 de la loi 78-17: rechercher_dans_texte_legal(\"7\", text_id=\"78-17\", champ=\"NUM_ARTICLE\")
     - Signature électronique: rechercher_dans_texte_legal(\"signature électronique validité\")
+    - Article 24 de la loi 89-462, en vigueur: rechercher_dans_texte_legal(\"24\", text_id=\"LEGITEXT000006069108\", champ=\"NUM_ARTICLE\")
+
+Note:
+    L'API renvoie un résultat par version consolidée du texte ; le format Markdown ne montre
+    chaque article qu'une fois. recuperer_article_a_date retrouve toutes les versions d'un article.
 """,
             inputSchema={
                 "type": "object",
                 "properties": {
                     "search": {"type": "string"},
                     "text_id": {"type": "string", "default": ""},
-                    "champ": {"type": "string", "default": "ALL"},
+                    "champ": TYPE_CHAMP_SCHEMA,
                     "sort": {"type": "string", "default": "PERTINENCE"},
-                    "type_recherche": {"type": "string", "default": "TOUS_LES_MOTS_DANS_UN_CHAMP"},
-                    "max_results": {"type": "integer", "default": 10}
+                    "type_recherche": TYPE_RECHERCHE_SCHEMA,
+                    "max_results": {"type": "integer", "default": 10, "minimum": 1, "maximum": 100},
+                    "format_markdown": {"type": "boolean", "default": True}
                 },
                 "required": ["search"]
             }
@@ -734,9 +909,9 @@ Recherche dans le Journal Officiel français.
 Args:
     search: Mots-clés à rechercher (ex: "nomination culture")
     champ: Champ de recherche (\"ALL\", \"TITLE\", \"TABLE\", \"NOR\", etc.)
-    type_recherche: Type de recherche (\"TOUS_LES_MOTS_DANS_UN_CHAMP\", \"EXACT\", \"UN_DES_MOT\")
+    type_recherche: Type de recherche (\"TOUS_LES_MOTS_DANS_UN_CHAMP\", \"EXACTE\", \"UN_DES_MOTS\", \"AUCUN_DES_MOTS\")
     sort: Tri (\"PERTINENCE\", \"SIGNATURE_DATE_DESC\", etc.)
-    date_publication: Date [date_debut, date_fin] format YYYY-MM-DD
+    date_publication: Période [date_debut, date_fin] au format YYYY-MM-DD, appliquée à la date de signature du texte
     ministeres: Liste des ministères (optionnel)
     emetteurs: Liste des émetteurs/autorités
     text_types: Types de textes (LOI, DECRET, ARRETE, etc.)
@@ -753,9 +928,10 @@ Examples:
                 "type": "object",
                 "properties": {
                     "search": {"type": "string"},
-                    "champ": {"type": "string", "default": "ALL"},
-                    "type_recherche": {"type": "string", "default": "TOUS_LES_MOTS_DANS_UN_CHAMP"},
+                    "champ": TYPE_CHAMP_SCHEMA,
+                    "type_recherche": TYPE_RECHERCHE_SCHEMA,
                     "sort": {"type": "string", "default": "PERTINENCE"},
+                    "format_markdown": {"type": "boolean", "default": True},
                     "date_publication": {
                         "type": "array",
                         "items": {"type": "string"},
@@ -787,6 +963,35 @@ Examples:
 # ============================================================================
 # GESTIONNAIRE D'APPELS D'OUTILS
 # ============================================================================
+
+async def _renumerotation(versions: List[Dict], selected: Optional[Dict] = None) -> List[str]:
+    """
+    Si la dernière version de l'article est abrogée ou transférée, cherche ses nouveaux
+    numéros (/consult/concordanceLinksArticle) : la frise d'un numéro s'arrête là.
+    """
+    if not versions:
+        return []
+    derniere = max(versions, key=lambda v: to_date(v.get("dateDebut")) or datetime.min)
+    # Version retenue terminée (ex. art. 1382 ancien, devenu 1240 en 2016 tandis que le numéro
+    # 1382 était réutilisé) : concordance sur elle ; sinon sur la dernière version si elle est abrogée.
+    if selected is not None and selected.get("dateFin") and selected.get("id") != derniere.get("id"):
+        cible = selected
+    elif derniere.get("etat") in ("ABROGE", "ABROGE_DIFF", "TRANSFERE"):
+        cible = derniere
+    else:
+        return []
+    conc = await make_api_request("/consult/concordanceLinksArticle", {"articleId": cible.get("id")})
+    nouveaux = [] if (not isinstance(conc, dict) or "error" in conc) else (conc.get("newTexts") or [])
+    if not nouveaux:
+        if cible is selected:
+            return []  # version simplement modifiée, sans renumérotation
+        return ["\n*Dernière version abrogée ; aucune nouvelle numérotation trouvée par l'API de concordance.*"]
+    out = ["\n## Nouvelle numérotation\n"]
+    for it in nouveaux:
+        out.append(f"- {it.get('name') or it.get('id')} — `{it.get('id')}` — à partir du "
+                   f"{format_date(to_date(it.get('dateDebut')))}")
+    return out
+
 
 @server.call_tool()
 @rate_limit(calls=5, period=1.0)
@@ -830,12 +1035,11 @@ async def call_tool(name: str, arguments: Any) -> Sequence[TextContent]:
                     text="❌ Erreur: L'identifiant de l'article (article_id) est requis."
                 )]
             
-            # Validation basique du format
-            if not article_id.startswith("LEGIARTI") and not article_id.startswith("JORFARTI"):
-                return [TextContent(
-                    type="text",
-                    text=f"⚠️ Attention: L'identifiant '{article_id}' ne semble pas être au format standard (LEGIARTI... ou JORFARTI...). Tentative de récupération quand même..."
-                )]
+            # Format non standard (KALIARTI, etc.) : on tente quand même, avec un avertissement
+            warning = ""
+            if not article_id.startswith(("LEGIARTI", "JORFARTI")):
+                warning = (f"⚠️ L'identifiant '{article_id}' n'est pas au format LEGIARTI ou JORFARTI ; "
+                           f"récupération tentée quand même.\n\n")
             
             # Appel à l'API /consult/getArticle
             request_data = {
@@ -858,7 +1062,7 @@ async def call_tool(name: str, arguments: Any) -> Sequence[TextContent]:
 
             # Formatage de la réponse
             formatted_result = format_article_response(result)
-            return [TextContent(type="text", text=formatted_result)]
+            return [TextContent(type="text", text=warning + formatted_result)]
 
         # Version d'un article applicable à une date
         elif name == "recuperer_article_a_date":
@@ -918,22 +1122,130 @@ async def call_tool(name: str, arguments: Any) -> Sequence[TextContent]:
             if selected is None:
                 result_text = (
                     f"⚠️ Aucune version de l'article (cid `{cid}`) n'était en vigueur le "
-                    f"{date_ref.strftime('%Y-%m-%d')}.\n\n{timeline}"
+                    f"{date_ref.strftime('%Y-%m-%d')}.\n\n{timeline}\n"
+                    + "\n".join(await _renumerotation(versions))
                 )
                 return [TextContent(type="text", text=result_text)]
 
             lines = [f"**Version applicable au {date_ref.strftime('%Y-%m-%d')}**\n"]
-            # Dates lisibles à la place des timestamps en millisecondes de l'API
-            selected_display = dict(selected)
-            selected_display["dateDebut"] = format_date(epoch_ms_to_date(selected.get("dateDebut")))
-            selected_display["dateFin"] = format_date(epoch_ms_to_date(selected.get("dateFin")))
-            lines.append(format_article_response({"article": selected_display}))
+            lines.append(format_article_response({"article": selected}))
             lines.append(
-                f"**🔗 Version à la date sur Légifrance**: https://www.legifrance.gouv.fr/codes/article_lc/"
-                f"{selected.get('id')}/{date_ref.strftime('%Y-%m-%d')}"
+                f"**🔗 Version à la date sur Légifrance**: "
+                f"{article_url(selected, date_ref.strftime('%Y-%m-%d'))}"
             )
             lines.append("\n---\n")
             lines.append(timeline)
+            lines += await _renumerotation(versions, selected)
+            return [TextContent(type="text", text="\n".join(lines))]
+
+        # Texte consolidé à une date (/consult/legiPart)
+        elif name == "recuperer_texte_a_date":
+            text_id = arguments.get("text_id", "").strip()
+            date_str = (arguments.get("date") or datetime.now(timezone.utc).strftime("%Y-%m-%d")).strip()
+            article_num = (arguments.get("article_num") or "").strip()
+            max_articles = int(arguments.get("max_articles") or 400)
+            try:
+                datetime.strptime(date_str, "%Y-%m-%d")
+            except ValueError:
+                return [TextContent(type="text", text=f"❌ Erreur: date '{date_str}' invalide, format attendu YYYY-MM-DD.")]
+            result = await make_api_request("/consult/legiPart", {"textId": text_id, "date": date_str})
+            if isinstance(result, dict) and "error" in result:
+                return [TextContent(type="text", text=f"❌ Erreur: {result['error']}")]
+            if not result or not (result.get("articles") or result.get("sections")):
+                return [TextContent(type="text", text=f"❌ Texte `{text_id}` introuvable ou vide au {date_str}.")]
+            base = "codes" if (result.get("nature") or "").upper() == "CODE" else "loda"
+            titre = result.get("title") or text_id
+            entete = [f"# {titre} (`{text_id}`), version au {date_str}\n"]
+            meta = []
+            if result.get("etat"):
+                meta.append(f"état du texte : {result['etat']}")
+            d1, d2 = to_date(result.get("dateDebutVersion")), to_date(result.get("dateFinVersion"))
+            if d1 or d2:
+                meta.append(f"version du {format_date(d1)} au {format_date(d2)}")
+            if meta:
+                entete.append(f"*{' ; '.join(meta)}*\n")
+            articles = list(walk_text_articles(result))
+
+            if article_num:
+                cible = _norm_num(article_num)
+                trouves = [(pa, a) for pa, a in articles if _norm_num(a.get("num")) == cible]
+                if not trouves:
+                    proches = sorted({a.get("num") for _, a in articles
+                                      if a.get("num") and _norm_num(a.get("num")).startswith(cible.split("-")[0])})[:15]
+                    return [TextContent(type="text", text="\n".join(entete + [
+                        f"❌ Pas d'article {article_num} dans cette version du texte "
+                        f"({len(articles)} articles)." + (f" Numéros voisins : {', '.join(proches)}." if proches else "")]))]
+                lines = entete
+                for pa, a in trouves:
+                    lines.append(f"## Article {a.get('num')} : `{a.get('id')}`\n")
+                    if any(pa):
+                        lines.append(f"**Emplacement**: {' > '.join(x for x in pa if x)}")
+                    lines.append(f"**État**: {a.get('etat', '?')}")
+                    lines.append(f"**Version**: du {format_date(to_date(a.get('dateDebut')))} au {format_date(to_date(a.get('dateFin')))}")
+                    lines.append(f"**🔗 Légifrance**: https://www.legifrance.gouv.fr/{base}/article_lc/{a.get('id')}/{date_str}\n")
+                    lines.append(clean_html(a.get("content") or "") or "*Texte non disponible*")
+                    if a.get("nota"):
+                        lines.append("\n**Nota**: " + clean_html(a["nota"]))
+                    lines.append("")
+                lines.append("recuperer_article_a_date donne la frise de toutes les versions de l'article.")
+                return [TextContent(type="text", text="\n".join(lines))]
+
+            lines = entete + [f"## Articles ({len(articles)})\n"]
+            last_path: Tuple[str, ...] = ()
+            for i, (pa, a) in enumerate(articles):
+                if i >= max_articles:
+                    lines.append(f"\n… {len(articles) - max_articles} autres articles (augmenter max_articles, ou donner article_num).")
+                    break
+                if pa != last_path:
+                    commun = 0
+                    while commun < min(len(pa), len(last_path)) and pa[commun] == last_path[commun]:
+                        commun += 1
+                    for depth in range(commun, len(pa)):
+                        if pa[depth]:
+                            lines.append(f"{'  ' * depth}- **{pa[depth]}**")
+                    last_path = pa
+                lines.append(f"{'  ' * len(pa)}- art. {a.get('num') or '?'} : `{a.get('id')}` ({a.get('etat', '')})")
+            return [TextContent(type="text", text="\n".join(lines))]
+
+        # Concordances : anciens et nouveaux numéros d'un article
+        elif name == "recuperer_concordances_article":
+            article_id = arguments.get("article_id", "").strip()
+            date_str = (arguments.get("date") or datetime.now(timezone.utc).strftime("%Y-%m-%d")).strip()
+            if not article_id:
+                return [TextContent(type="text", text="❌ Erreur: article_id est requis.")]
+            article_result = await make_api_request("/consult/getArticle", {"id": article_id})
+            if isinstance(article_result, dict) and "error" in article_result:
+                return [TextContent(type="text", text=f"❌ Erreur: {article_result['error']}")]
+            article = (article_result or {}).get("article") or {}
+            if not article:
+                return [TextContent(type="text", text=f"❌ Article `{article_id}` introuvable sur Légifrance.")]
+            lines = [f"# Concordances de l'article {article.get('num', '')} (`{article_id}`)\n"]
+
+            def _article_list(title: str, items: Any) -> None:
+                lines.append(f"## {title}\n")
+                if not items:
+                    lines.append("- aucun")
+                for it in items or []:
+                    periode = f"{format_date(to_date(it.get('dateDebut')))} → {format_date(to_date(it.get('dateFin')))}"
+                    lines.append(f"- {it.get('name') or it.get('id')} — `{it.get('id')}` — {periode}"
+                                 + (f" — {it['nature']}" if it.get('nature') else ""))
+                lines.append("")
+
+            conc = await make_api_request("/consult/concordanceLinksArticle", {"articleId": article_id})
+            if isinstance(conc, dict) and "error" in conc:
+                lines.append(f"⚠️ Concordances indisponibles : {conc['error']}\n")
+            else:
+                _article_list("Anciens articles (avant renumérotation ou transfert)", conc.get("oldTexts"))
+                _article_list("Nouveaux articles (après renumérotation ou transfert)", conc.get("newTexts"))
+            if article.get("cid") and article.get("cidTexte") and article.get("num"):
+                same = await make_api_request("/consult/sameNumArticle", {
+                    "articleCid": article["cid"], "textCid": article["cidTexte"],
+                    "articleNum": article["num"], "date": date_str})
+                memes = [] if (isinstance(same, dict) and "error" in same) else \
+                    (same.get("oldTexts") or []) + (same.get("newTexts") or [])
+                if memes:
+                    _article_list("Autres articles ayant porté le même numéro", memes)
+            lines += _format_links("Liens de concordance portés par l'article", article.get("lienConcordes"))
             return [TextContent(type="text", text="\n".join(lines))]
 
         # Recherche dans les codes
@@ -942,6 +1254,7 @@ async def call_tool(name: str, arguments: Any) -> Sequence[TextContent]:
             search = arguments.get("search")
             champ = arguments.get("champ", "ALL")
             type_recherche = arguments.get("type_recherche", "TOUS_LES_MOTS_DANS_UN_CHAMP")
+            type_recherche = TYPES_RECHERCHE_ALIASES.get(type_recherche, type_recherche)
             sort = arguments.get("sort", "PERTINENCE")
             max_results = arguments.get("max_results", 10)
             
@@ -1004,6 +1317,7 @@ async def call_tool(name: str, arguments: Any) -> Sequence[TextContent]:
             text_id = arguments.get("text_id", "")
             champ = arguments.get("champ", "ALL")
             type_recherche = arguments.get("type_recherche", "TOUS_LES_MOTS_DANS_UN_CHAMP")
+            type_recherche = TYPES_RECHERCHE_ALIASES.get(type_recherche, type_recherche)
             sort = arguments.get("sort", "PERTINENCE")
             max_results = arguments.get("max_results", 10)
             
@@ -1031,14 +1345,41 @@ async def call_tool(name: str, arguments: Any) -> Sequence[TextContent]:
                 }
             }
             
-            # Ajouter le filtre par ID de texte si fourni
+            # Restreindre à un texte : la facette « TEXT_ID » n'existe pas dans l'API
+            # (erreur 500). Le numéro du texte se cherche dans le champ NUM, en
+            # recherche exacte, combiné en ET avec le critère principal.
             if text_id:
-                request_data["recherche"]["filtres"] = [
-                    {
-                        "facette": "TEXT_ID",
-                        "valeurs": [text_id]
-                    }
-                ]
+                text_id = text_id.strip()
+                if text_id.upper().startswith("LEGITEXT") and champ == "NUM_ARTICLE":
+                    # Article en vigueur d'un texte, par son numéro (sans recherche)
+                    result = await make_api_request("/consult/getArticleWithIdAndNum",
+                                                    {"id": text_id, "num": search})
+                    if isinstance(result, dict) and "error" in result:
+                        return [TextContent(type="text", text=f"❌ Erreur: {result['error']}")]
+                    if not (result or {}).get("article"):
+                        return [TextContent(type="text", text=(
+                            f"❌ Aucun article {search} en vigueur dans `{text_id}` (l'API ne trouve pas "
+                            f"les articles en vigueur différée ni les articles abrogés : utiliser alors "
+                            f"recuperer_texte_a_date avec une date)."))]
+                    return [TextContent(type="text", text=format_article_response(result))]
+                if text_id.upper().startswith(("LEGITEXT", "JORFTEXT")):
+                    return [TextContent(
+                        type="text",
+                        text=(f"❌ Avec un identifiant {text_id[:8]}, text_id ne sert qu'avec champ=\"NUM_ARTICLE\" "
+                              f"(article en vigueur ; recuperer_texte_a_date pour une autre date). Pour une recherche "
+                              f"par mots, donne le numéro du texte (ex. \"89-462\" pour la loi du 6 juillet 1989).")
+                    )]
+                request_data["recherche"]["champs"].insert(0, {
+                    "typeChamp": "NUM",
+                    "criteres": [
+                        {
+                            "typeRecherche": "EXACTE",
+                            "valeur": text_id,
+                            "operateur": "ET"
+                        }
+                    ],
+                    "operateur": "ET"
+                })
             
             result = await make_api_request("/search", request_data)
             
@@ -1047,6 +1388,7 @@ async def call_tool(name: str, arguments: Any) -> Sequence[TextContent]:
             search = arguments.get("search")
             champ = arguments.get("champ", "ALL")
             type_recherche = arguments.get("type_recherche", "TOUS_LES_MOTS_DANS_UN_CHAMP")
+            type_recherche = TYPES_RECHERCHE_ALIASES.get(type_recherche, type_recherche)
             sort = arguments.get("sort", "PERTINENCE")
             max_results = arguments.get("max_results", 5)
             
@@ -1089,9 +1431,10 @@ async def call_tool(name: str, arguments: Any) -> Sequence[TextContent]:
             if arguments.get("date_publication"):
                 dates = arguments["date_publication"]
                 if len(dates) == 2:
+                    # Format de l'API : {"facette": ..., "dates": {"start": ..., "end": ...}}
                     filtres.append({
-                        "facette": "SIGNATURE_DATE",
-                        "valeurs": dates
+                        "facette": JORF_DATE_FACET,
+                        "dates": {"start": dates[0], "end": dates[1]}
                     })
             
             if filtres:
@@ -1107,7 +1450,10 @@ async def call_tool(name: str, arguments: Any) -> Sequence[TextContent]:
             error_text = f"❌ Erreur: {result['error']}"
             return [TextContent(type="text", text=error_text)]
         
-        # Formatage du résultat
+        # Formatage du résultat : liste lisible pour les recherches, sauf format_markdown=false
+        if (isinstance(result, dict) and "results" in result
+                and arguments.get("format_markdown", True)):
+            return [TextContent(type="text", text=format_search_response(result))]
         result_text = json.dumps(result, indent=2, ensure_ascii=False)
         
         # Ajouter un rappel sur les liens officiels pour les résultats de recherche

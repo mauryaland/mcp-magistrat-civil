@@ -77,13 +77,19 @@ Ce skill guide Claude pour analyser des dossiers juridiques civils en appliquant
 
 Chaque étape se fait en **une seule requête** : les listes (`chamber`, `publication`...) sont combinées en OU par le serveur. Inutile de lancer une requête par chambre.
 
+Les mots de `query` sont eux aussi combinés en OU par défaut. Dès que tu tries par date (`sort="date"`), ajoute `operator="and"` : sinon la recherche renvoie les derniers arrêts de la chambre, sans rapport avec la question. Préfère trois à six mots du sommaire à une phrase. Les guillemets droits forment une expression exacte et rendent les autres mots obligatoires (`query="\"responsabilité du fait des choses\" gardien"`) ; un mot à tiret ou un numéro d'article fait de même : mets entre guillemets l'expression juridique clé, jamais toute une phrase ; une recherche sans `query` ne renvoie rien ; le filtre `publication` écarte les inédits (F-D), utiles pour vérifier qu'une ligne est appliquée. La chambre criminelle est `cr` (`crim` est refusé).
+
 ### Principe d'articulation
 
-- **Un arrêt d'assemblée plénière > tout arrêt de chambre** (même récent)
-- **Un arrêt publié au Rapport et au Bulletin > tout arrêt publié au Bulletin** (même récent)
-- **Un arrêt publié au Bulletin > un arrêt non publié**
-- **Entre deux arrêts de même niveau, le plus récent prévaut**
-- **Effet contraignant** : après cassation par l'assemblée plénière, la juridiction de renvoi **doit** se conformer à la décision (art. L.431-4 COJ)
+Ordre de **lecture et de citation** des arrêts (ce n'est pas une règle de préséance : entre deux arrêts contraires sur le même point, ce qu'ils jugent et leur date décident) :
+
+- **Formations solennelles** (assemblée plénière, chambre mixte) **avant les arrêts de chambre**
+- **Arrêts publiés** (Rapport, Bulletin) **avant les inédits** ; un inédit confirme une ligne, il ne la fonde pas
+- **La hiérarchie des normes passe avant** : une loi postérieure, une décision QPC du Conseil constitutionnel, un arrêt de la CJUE ou de la CEDH peuvent priver d'objet n'importe quel arrêt, même d'assemblée plénière
+- **Entre deux arrêts de même niveau qui tranchent le même point en sens contraire, le plus récent prévaut.** Un arrêt plus récent qui précise la règle, l'étend ou y crée une exception ne la remplace pas : la réponse combine alors le principe et ses exceptions datées. Pour retracer l'évolution d'une solution, utiliser la capacité `chronologie-jurisprudentielle`.
+- **Revirement ou divergence** : un changement de solution dans la même chambre au fil du temps est un revirement ; une divergence oppose deux chambres qui tranchent le même point en sens contraire à la même époque, et c'est elle qui appelle une chambre mixte (art. L. 431-5 COJ). La **résistance au sens strict** est celle de la juridiction de renvoi qui ne suit pas l'arrêt de cassation : si sa décision est attaquée par les mêmes moyens, le renvoi en assemblée plénière est obligatoire (art. L. 431-6 COJ). La **résistance au sens large** est celle de cours d'appel qui ne suivent pas une solution de la Cour. Ni l'une ni l'autre n'est une divergence entre chambres ; pour les qualifier, utiliser la capacité `detection-divergences`.
+- **Effet contraignant** : lorsque l'assemblée plénière casse et renvoie, la juridiction de renvoi **doit** se conformer à sa décision sur les points de droit jugés (art. L. 431-4, al. 2, COJ)
+- **Avis** (art. L. 441-1 COJ) : il ne lie pas la juridiction qui l'a demandé (art. L. 441-3), mais il est en pratique suivi ; il tranche la question posée, pas ses suites
 
 ### Codes des chambres (taxonomie Judilibre)
 
@@ -127,7 +133,7 @@ Chaque étape se fait en **une seule requête** : les listes (`chamber`, `public
 - Toujours commencer par les formations solennelles (`pl`, `mi`)
 - Vérifier la publication de chaque arrêt cité (`b`, `r`, `c`, `l`, `n`)
 - Citer les arrêts publiés au Bulletin et au Rapport (`r`, `b`) de préférence, puis seulement au Bulletin (`b`)
-- Vérifier qu'un arrêt ancien n'a pas été infirmé
+- Vérifier qu'un arrêt ancien n'a pas été abandonné (revirement), restreint, ou privé d'objet par un texte nouveau, en suivant la chronologie de la question (capacité `chronologie-jurisprudentielle`) ; un arrêt ancien jamais remis en cause garde son autorité
 
 ❌ **À éviter** :
 - Se limiter à une seule chambre sans vérifier `pl`/`mi`
@@ -150,9 +156,9 @@ Chaque étape se fait en **une seule requête** : les listes (`chamber`, `public
 | **Prétention** | Objet de la demande (dispositif conclusions) | "Condamnation à 10 000€" | Statuer dans le dispositif |
 | **Moyen de droit** | Règle juridique invoquée | "Art. 1240 C.civ." | Y répondre dans la motivation |
 | **Moyen de fait** | Élément factuel au soutien | "Le défendeur a renversé le demandeur" | Analyser les preuves |
-| **Argument** | Discussion sans effet juridique propre | "Le défendeur était pressé" | Ne pas y répondre |
+| **Argument** | Discussion sans effet juridique propre | "Le défendeur était pressé" | Pas d'obligation d'y répondre |
 
-**Règle fondamentale** : Le juge doit répondre à tous les moyens, jamais aux arguments.
+**Règle fondamentale** : le juge doit répondre à tous les moyens ; il n'est pas tenu de répondre aux simples arguments.
 
 ### 3. Construction du syllogisme juridique
 
@@ -200,14 +206,15 @@ Si la version applicable n'est plus en vigueur : "Aux termes de l'article X du c
 - **Art. 9 CPC** : Charge de la preuve aux parties
 
 #### Dans le domaine du droit
-- **Art. 12 CPC** : Obligation de qualifier/requalifier
-- Peut changer le fondement juridique
-- **Art. 16 CPC** : Respecter le contradictoire
+- **Art. 12 CPC** : trancher le litige conformément aux règles de droit applicables ; donner ou restituer leur exacte qualification aux faits et actes litigieux, sans s'arrêter à la dénomination proposée par les parties
+- Il n'est pas tenu, sauf règles particulières, de changer la dénomination ou le fondement juridique des demandes (jurisprudence d'assemblée plénière) ; il ne le peut pas si les parties l'ont lié par un accord exprès sur les qualifications et points de droit (art. 12, al. 3)
+- **Art. 16 CPC** : respecter le contradictoire, notamment avant de relever un moyen d'office
 
 #### Limites
 - Ne peut modifier l'objet du litige (art. 4 CPC)
 - Respecter les prétentions hiérarchisées
-- Ne peut relever d'office la prescription (art. 2247 C.civ.)
+- Ne peut relever d'office la prescription (art. 2247 C. civ.)
+- Mais doit relever d'office les fins de non-recevoir d'ordre public, notamment l'inobservation des délais de recours ou l'absence de voie de recours, et peut relever d'office le défaut d'intérêt, le défaut de qualité ou la chose jugée (art. 125 CPC, version en vigueur depuis le 1er septembre 2024 ; vérifier la version applicable à la date de l'instance)
 
 ## Structure du jugement
 
@@ -233,14 +240,15 @@ Pour approfondir, consultez :
 
 ```
 # Rechercher hiérarchiquement des arrêts sur un sujet
-judilibre_search(query="responsabilité du fait des choses gardien", chamber=["pl", "mi"], publication=["b"])
+judilibre_search(query="responsabilité du fait des choses gardien", operator="and", chamber=["pl", "mi"], publication=["b"])
 → Vérification des arrêts de principe (formations solennelles)
 
-judilibre_search: query="responsabilité gardien chose chute", chamber=["civ2"], publication=["b"]
+judilibre_search(query="responsabilité gardien chose chute", chamber=["civ2"], publication=["b"])
 → Jurisprudence de la chambre spécialisée (2e civile = responsabilité délictuelle)
 
 # Obtenir une décision complète
-judilibre_get_decision(id="...", resolve_references=true)
+judilibre_get_decision(id="...", resolve_references=true, format_markdown=false)
+→ visa, rapprochements, décision attaquée et chronologie de l'affaire (absents du format par défaut)
 ```
 
 ### Recherche de textes (Légifrance)
@@ -341,6 +349,8 @@ Comportement de l'outil :
 
 ⚠️ **Même numéro ≠ même règle.** Une réforme peut réutiliser un numéro pour une règle sans rapport : le contenu de l'art. 1134 ancien (force obligatoire, révocation, bonne foi) est repris pour l'essentiel aux art. 1103, 1193 et 1104, et le numéro 1134 vise depuis 2016 l'erreur sur les qualités du cocontractant ; Légifrance range pourtant les deux dans la même frise. **Toujours vérifier que le contenu de la version retournée correspond à la règle recherchée**, pas seulement le numéro.
 
+⚠️ **Même règle ≠ même numéro.** À l'inverse, une réforme peut déplacer une règle sous un autre numéro : art. 1382 devenu 1240 et art. 1147 devenu 1231-1 du code civil (ordonnance du 10 février 2016), art. L. 122-4 devenu L. 1231-1 du code du travail (recodification de 2008). La frise d'un numéro ne suit donc pas la règle : chercher aussi l'ancien numéro. Les arrêts antérieurs à la réforme citent l'ancien numéro ; citer le numéro de la version applicable au litige et indiquer l'autre (« article 1240, anciennement 1382, du code civil »).
+
 **Format de citation** d'une version qui n'est plus en vigueur :
 
 ```
@@ -364,10 +374,12 @@ Dans ce cas :
 web_search("article L126-1 code des assurances legifrance texte intégral")
 ```
 
+**Confidentialité** : une requête (web surtout, mais aussi Judilibre ou Légifrance) sort du dossier. N'y mets jamais le nom d'une partie, une adresse, un numéro de dossier ou un fait qui identifie l'affaire : cherche la règle, pas l'espèce.
+
 ## Bonnes pratiques
 
 1. **Toujours récupérer le texte intégral** via `recuperer_article` avant de citer un article
-2. **Vérifier l'état de l'article** : en vigueur, abrogé, modifié ; si les faits sont anciens, citer **la version applicable à leur date** via `recuperer_article_a_date`
+2. **Vérifier l'état de l'article** : en vigueur, abrogé, modifié ou renuméroté ; si les faits sont anciens, citer **la version applicable à leur date** via `recuperer_article_a_date`
 3. **Rechercher la jurisprudence récente** via Judilibre pour les questions d'interprétation
 4. **Structurer le raisonnement** avec des titres apparents
 5. **Répondre à tous les moyens** pertinents des parties
@@ -375,3 +387,4 @@ web_search("article L126-1 code des assurances legifrance texte intégral")
 7. **Éviter** les motifs hypothétiques ("il semble"), dubitatifs ("vraisemblablement")
 8. **Citer précisément** les pièces (nature, date, auteur)
 9. **Inclure le lien Légifrance** officiel pour chaque article cité
+10. **Vérifier chaque arrêt cité** avant de l'écrire : numéro, date, formation et **objet** (lis le sommaire). Classe chaque référence : *vérifiée* ; *discordante* (elle existe mais désigne autre chose : ne pas la citer pour ce point) ; *introuvable dans la base* (ne pas la citer, sans la dire inventée) ; *hors couverture* (décision ancienne ou non diffusée : la citer par sa référence au Bulletin, en le signalant) ; *invérifiable*. Un arrêt célèbre n'est pas dispensé de cette vérification.

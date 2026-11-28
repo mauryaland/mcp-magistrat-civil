@@ -1,0 +1,19 @@
+{
+  "mcpServers": {
+    "judilibre": {
+      "command": "python",
+      "args": ["${CLAUDE_PLUGIN_ROOT}/servers/judilibre_mcp_server.py"],
+      "env": {
+        "JUDILIBRE_API_KEY": "${user_config.judilibre_api_key}"
+      }
+    },
+    "legifrance": {
+      "command": "python",
+      "args": ["${CLAUDE_PLUGIN_ROOT}/servers/legifrance_mcp_server.py"],
+      "env": {
+        "PISTE_CLIENT_ID": "${user_config.piste_client_id}",
+        "PISTE_CLIENT_SECRET": "${user_config.piste_client_secret}"
+      }
+    }
+  }
+}

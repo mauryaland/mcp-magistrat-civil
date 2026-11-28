@@ -66,6 +66,52 @@ def clean_dict(d: dict) -> dict:
     return {k: v for k, v in d.items() if v is not None}
 
 
+def as_list(value: Any) -> Optional[List[str]]:
+    """
+    Accepte une liste ou une chaîne (« a,b » ou « a ») et renvoie une liste.
+
+    L'API Judilibre attend des tableaux (paramètre répété : keys=year&keys=jurisdiction).
+    Une chaîne « jurisdiction,year » passée telle quelle renvoie une erreur 400.
+    """
+    if value is None:
+        return None
+    if isinstance(value, str):
+        items = [v.strip() for v in value.split(",")]
+        return [v for v in items if v] or None
+    if isinstance(value, (list, tuple)):
+        return [str(v).strip() for v in value if str(v).strip()] or None
+    return [str(value)]
+
+
+# Codes des chambres de la Cour de cassation (GET /taxonomy?id=chamber&context_value=cc) :
+# pl (assemblée plénière), mi (chambre mixte), civ1, civ2, civ3, comm, soc, cr,
+# creun (chambres réunies), ordo (première présidence), allciv (toutes les chambres
+# civiles), other (autre, dont certains avis). Les chambres des cours d'appel ont
+# leurs propres codes (context_value=ca).
+# Alias courants refusés par l'API (erreur 400), corrigés avant l'envoi.
+CHAMBER_ALIASES = {"crim": "cr", "com": "comm", "ap": "pl", "cm": "mi"}
+CHAMBER_CODES = ["pl", "mi", "civ1", "civ2", "civ3", "comm", "soc", "cr",
+                 "creun", "ordo", "allciv", "other"]
+CHAMBER_SCHEMA = {"type": "array", "items": {"type": "string",
+                  "enum": CHAMBER_CODES + list(CHAMBER_ALIASES)}}
+# Valeurs réelles de « field » (GET /taxonomy?id=field) ; le swagger annonce
+# « sommaire » et « titrage », que l'API refuse (erreur 400)
+FIELD_CODES = ["text", "introduction", "expose", "moyens", "motivations", "dispositif",
+               "annexes", "visa", "summary", "themes"]
+# Valeurs réelles de « keys » pour /stats (message d'erreur de l'API), sans « themes » :
+# l'API l'annonce mais répond 500
+STATS_KEYS = ["jurisdiction", "source", "location", "year", "month", "chamber", "formation",
+              "solution", "type", "nac", "publication", "filetype"]
+
+
+def normalize_chambers(value: Any) -> Optional[List[str]]:
+    """Normalise le filtre de chambre (liste ou chaîne) et corrige les alias courants."""
+    chambers = as_list(value)
+    if chambers is None:
+        return None
+    return [CHAMBER_ALIASES.get(c.lower(), c) for c in chambers]
+
+
 def rate_limit(calls: int, period: float):
     """
     Décorateur pour limiter le nombre d'appels API dans une période donnée.
@@ -185,44 +231,239 @@ async def make_api_request(endpoint: str, params: Dict) -> Dict:
         return {"error": f"Erreur inattendue: {str(e)}"}
 
 
-def format_decision_markdown(decision: Dict[str, Any]) -> str:
-    """Formatte une décision en Markdown pour une meilleure lisibilité."""
-    lines = []
-    
-    # En-tête
-    lines.append(f"## Décision {decision.get('number', 'N/A')}")
+# Libellés des zones du texte intégral (champ « zones » de l'API)
+ZONE_LABELS = {
+    "introduction": "Introduction",
+    "expose": "Exposé du litige",
+    "moyens": "Moyens",
+    "motivations": "Motivation",
+    "dispositif": "Dispositif",
+    "annexes": "Annexes",
+}
+
+# Champs déjà rendus, ou internes, que la section « Autres champs » ne répète pas
+RENDERED_FIELDS = {
+    "id", "number", "numbers", "ecli", "decision_date", "decision_datetime",
+    "jurisdiction", "location", "chamber", "formation", "type", "solution",
+    "solution_alt", "publication", "particularInterest", "bulletin", "nac",
+    "portalis", "source", "update_date", "update_datetime", "summary", "themes",
+    "titlesAndSummaries", "visa", "rapprochements", "contested", "forward",
+    "timeline", "files", "highlights", "score", "text", "zones",
+    "text_highlight", "partial", "to_be_deleted",
+}
+
+TEXT_LIMIT = 50000
+
+# Types de documents associés (GET /taxonomy?id=filetype)
+FILE_TYPE_LABELS = {
+    "prep_rapp": "Rapport du rapporteur",
+    "prep_avis": "Avis de l'avocat général",
+    "prep_oral": "Avis oral de l'avocat général",
+    "comm_comm": "Communiqué",
+    "comm_note": "Note explicative",
+    "comm_nora": "Notice au rapport annuel",
+    "comm_lett": "Lettre de chambre",
+    "comm_trad": "Arrêt traduit",
+}
+
+
+def _fmt_value(value: Any) -> str:
+    """Rend une valeur simple, une liste ou un objet sur une ligne."""
+    if value is None:
+        return ""
+    if isinstance(value, bool):
+        return "oui" if value else "non"
+    if isinstance(value, list):
+        return ", ".join(_fmt_value(v) for v in value if v not in (None, "", [], {}))
+    if isinstance(value, dict):
+        return _fmt_item(value)
+    return str(value)
+
+
+def _fmt_item(item: Any) -> str:
+    """
+    Rend un élément de liste (visa, rapprochement, décision attaquée, étape de la
+    chronologie, document associé) sur une ligne, sans perdre de champ.
+    """
+    if not isinstance(item, dict):
+        return _fmt_value(item)
+    item = dict(item)
+    # Document associé (fileLink) : libellé du type, et l'URL publique d'abord
+    if item.get("type") in FILE_TYPE_LABELS:
+        item["type"] = FILE_TYPE_LABELS[item["type"]]
+    if item.get("rawUrl"):
+        item["url"] = item.pop("rawUrl")
+    # Décision liée (decisionLink) : signaler un pourvoi en cours, une publication
+    # par extraits, et abréger le contenu des décisions hors base
+    if item.get("ongoing") is True:
+        item["ongoing"] = "pas encore rendue (pourvoi en cours)"
+    if item.get("partial") is True:
+        item["partial"] = "publiée par extraits"
+    content = item.get("content")
+    if isinstance(content, str) and len(content) > 300:
+        item["content"] = content[:300] + "…"
+    preferred = ["title", "name", "label", "type", "jurisdiction", "chamber", "location",
+                 "date", "number", "solution", "description", "id", "url"]
+    parts = []
+    for key in preferred:
+        val = item.get(key)
+        if val in (None, "", [], {}):
+            continue
+        if key == "id":
+            parts.append(f"ID {val}")
+        elif key == "url":
+            parts.append(f"<{val}>")
+        else:
+            parts.append(_fmt_value(val))
+    for key, val in item.items():
+        if key in preferred or val in (None, "", [], {}):
+            continue
+        parts.append(f"{key} : {_fmt_value(val)}")
+    return " — ".join(parts) if parts else json.dumps(item, ensure_ascii=False)
+
+
+def _add_list_section(lines: List[str], title: str, items: Any) -> None:
+    if not items:
+        return
+    if not isinstance(items, list):
+        items = [items]
+    lines.append(f"### {title}")
+    for item in items:
+        rendered = _fmt_item(item)
+        if rendered:
+            lines.append(f"- {rendered}")
     lines.append("")
-    
+
+
+def format_text_with_zones(text: str, zones: Any) -> str:
+    """
+    Découpe le texte intégral selon les zones de l'API (introduction, exposé du
+    litige, moyens, motivation, dispositif, annexes). Le texte hors zone est
+    conservé : rien n'est perdu si les zones sont incomplètes ou absentes.
+    """
+    segments = []
+    if isinstance(zones, dict):
+        for zone, spans in zones.items():
+            if isinstance(spans, dict):
+                spans = [spans]
+            if not isinstance(spans, list):
+                continue
+            for span in spans:
+                if not isinstance(span, dict):
+                    continue
+                start, end = span.get("start"), span.get("end")
+                if isinstance(end, int):
+                    end = min(end, len(text))  # l'API donne parfois end = len(text) + 1
+                if isinstance(start, int) and isinstance(end, int) and 0 <= start < end:
+                    segments.append((start, end, ZONE_LABELS.get(zone, zone)))
+    if not segments:
+        return text
+    segments.sort()
+    out = []
+    pos = 0
+    for start, end, label in segments:
+        if start < pos:  # zones qui se chevauchent : on garde l'ordre du texte
+            start = pos
+        if start >= end:
+            continue
+        if start > pos and text[pos:start].strip():
+            out.append(text[pos:start].strip())
+        out.append(f"#### {label}\n\n{text[start:end].strip()}")
+        pos = end
+    if pos < len(text) and text[pos:].strip():
+        out.append(text[pos:].strip())
+    return "\n\n".join(out)
+
+
+def format_decision_markdown(decision: Dict[str, Any]) -> str:
+    """
+    Formatte une décision en Markdown.
+
+    Rend tous les champs de la réponse : métadonnées, sommaires et titrages, visa,
+    rapprochements, décision attaquée, chronologie de l'affaire, documents associés
+    (rapport du conseiller, avis de l'avocat général…) et texte intégral découpé
+    selon ses zones. Les champs inconnus sont repris dans « Autres champs ».
+    """
+    lines = []
+
+    numbers = decision.get('numbers') or []
+    title_number = decision.get('number') or (numbers[0] if numbers else 'N/A')
+    lines.append(f"## Décision {title_number}")
+    lines.append("")
+
     # Informations de base
     lines.append("### Informations")
-    lines.append(f"- **ID**: {decision.get('id', 'N/A')}")
-    lines.append(f"- **ECLI**: {decision.get('ecli', 'N/A')}")
-    lines.append(f"- **Date**: {decision.get('decision_date', 'N/A')}")
-    lines.append(f"- **Juridiction**: {decision.get('jurisdiction', 'N/A')}")
-    lines.append(f"- **Chambre**: {decision.get('chamber', 'N/A')}")
-    lines.append(f"- **Type**: {decision.get('type', 'N/A')}")
-    lines.append(f"- **Solution**: {decision.get('solution', 'N/A')}")
-    
-    if decision.get('publication'):
-        pub = decision['publication']
-        pub_str = ', '.join(pub) if isinstance(pub, list) else str(pub)
-        lines.append(f"- **Publication**: {pub_str}")
-    
+    info = [
+        ("ID", decision.get('id')),
+        ("Numéro(s)", numbers if len(numbers) > 1 else None),
+        ("ECLI", decision.get('ecli')),
+        ("Date", decision.get('decision_date')),
+        ("Juridiction", decision.get('jurisdiction')),
+        ("Siège", decision.get('location')),
+        ("Chambre", decision.get('chamber')),
+        ("Formation", decision.get('formation')),
+        ("Type", decision.get('type')),
+        ("Solution", decision.get('solution')),
+        ("Solution (libellé)", decision.get('solution_alt')),
+        ("Publication", decision.get('publication')),
+        ("Bulletin", decision.get('bulletin')),
+        ("Intérêt particulier", decision.get('particularInterest')),
+        ("Publiée par extraits", True if decision.get('partial') else None),
+        ("NAC", decision.get('nac')),
+        ("Portalis", decision.get('portalis')),
+        ("Source", decision.get('source')),
+        ("Mise à jour", decision.get('update_date')),
+    ]
+    for label, value in info:
+        rendered = _fmt_value(value)
+        if rendered:
+            lines.append(f"- **{label}**: {rendered}")
     lines.append("")
-    
+
     # Sommaire
     if decision.get('summary'):
         lines.append("### Sommaire")
         lines.append(decision['summary'])
         lines.append("")
-    
+
+    # Titrages et sommaires (arrêts publiés) : objet ou liste d'objets
+    # { titles, summary, secondaryTitles }
+    tas = decision.get('titlesAndSummaries')
+    if tas:
+        lines.append("### Titrages et sommaires")
+        for item in tas if isinstance(tas, list) else [tas]:
+            if isinstance(item, dict):
+                titles = item.get('titles') or item.get('title')
+                for title in titles if isinstance(titles, list) else [titles]:
+                    if title:
+                        lines.append(f"**{_fmt_value(title)}**")
+                if item.get('summary'):
+                    lines.append(_fmt_value(item['summary']))
+                secondary = item.get('secondaryTitles')
+                if secondary:
+                    lines.append(f"*Titres secondaires* : {_fmt_value(secondary)}")
+                rest = {k: v for k, v in item.items()
+                        if k not in ('titles', 'title', 'summary', 'secondaryTitles') and v}
+                if rest:
+                    lines.append(_fmt_item(rest))
+            else:
+                lines.append(_fmt_value(item))
+            lines.append("")
+
     # Thèmes
     if decision.get('themes'):
         lines.append("### Thèmes")
         for theme in decision['themes']:
-            lines.append(f"- {theme}")
+            lines.append(f"- {_fmt_value(theme)}")
         lines.append("")
-    
+
+    _add_list_section(lines, "Textes appliqués (visa)", decision.get('visa'))
+    _add_list_section(lines, "Rapprochements de jurisprudence", decision.get('rapprochements'))
+    _add_list_section(lines, "Décision attaquée", decision.get('contested'))
+    _add_list_section(lines, "Décision de renvoi ou suite", decision.get('forward'))
+    _add_list_section(lines, "Chronologie de l'affaire", decision.get('timeline'))
+    _add_list_section(lines, "Documents associés (rapport, avis, communiqué…)", decision.get('files'))
+
     # Extraits pertinents (pour les résultats de recherche)
     if decision.get('highlights'):
         lines.append("### Extraits pertinents")
@@ -232,13 +473,99 @@ def format_decision_markdown(decision: Dict[str, Any]) -> str:
                 for excerpt in excerpts[:3]:
                     lines.append(f"> {excerpt}")
         lines.append("")
-    
+
+    # Autres champs, pour ne rien omettre
+    others = {k: v for k, v in decision.items()
+              if k not in RENDERED_FIELDS and v not in (None, "", [], {}, False)}
+    if others:
+        lines.append("### Autres champs")
+        for key, value in others.items():
+            lines.append(f"- **{key}**: {_fmt_value(value)}")
+        lines.append("")
+
     # Score de pertinence
     if decision.get('score'):
         lines.append(f"*Score de pertinence: {decision['score']:.2f}*")
         lines.append("")
-    
+
+    # Passages correspondant à la requête (get_decision avec query) : text_highlight
+    # répète tout le texte avec des balises <em>, on n'en garde que les passages
+    highlighted = decision.get('text_highlight')
+    raw_text = decision.get('text') or ''
+    if not highlighted and "<em>" in raw_text:
+        highlighted = raw_text
+    if isinstance(highlighted, str) and "<em>" in highlighted:
+        lines.append("### Passages correspondant à la requête")
+        seen = 0
+        pos = 0
+        while seen < 10:
+            i = highlighted.find("<em>", pos)
+            if i < 0:
+                break
+            j = highlighted.find("</em>", i)
+            j = len(highlighted) if j < 0 else j + 5
+            start, end = max(0, i - 200), min(len(highlighted), j + 200)
+            snippet = " ".join(highlighted[start:end].split())
+            lines.append(f"> …{snippet}…")
+            seen += 1
+            pos = end
+        lines.append("")
+
+    # Texte intégral, découpé selon ses zones
+    if decision.get('text'):
+        lines.append("### Texte intégral")
+        lines.append("")
+        plain = decision['text'].replace("<em>", "").replace("</em>", "")
+        body = format_text_with_zones(plain, decision.get('zones'))
+        if len(body) > TEXT_LIMIT:
+            body = body[:TEXT_LIMIT] + "\n\n[...texte tronqué ; format_markdown=false donne le texte complet...]"
+        lines.append(body)
+
     return "\n".join(lines)
+
+
+def _format_result_item(lines: List[str], idx: int, decision: Dict[str, Any]) -> None:
+    """Rend un résultat de recherche ou d'export (version courte d'une décision)."""
+    lines.append(f"### {idx}. {decision.get('number', 'N/A')} - {decision.get('decision_date', 'N/A')}")
+    lines.append("")
+    lines.append(f"- **ID**: {decision.get('id')}")
+    numbers = decision.get('numbers') or []
+    if len(numbers) > 1:
+        lines.append(f"- **Numéros**: {_fmt_value(numbers)}")
+    for label, key in (("Juridiction", "jurisdiction"), ("Siège", "location"),
+                       ("Chambre", "chamber"), ("Formation", "formation"),
+                       ("Type", "type"), ("Solution", "solution"),
+                       ("Publication", "publication")):
+        rendered = _fmt_value(decision.get(key))
+        if rendered:
+            lines.append(f"- **{label}**: {rendered}")
+    if decision.get('particularInterest'):
+        lines.append("- **Intérêt particulier**: oui")
+    if decision.get('files'):
+        kinds = [FILE_TYPE_LABELS.get(f.get('type'), f.get('name') or f.get('type'))
+                 for f in decision['files'] if isinstance(f, dict)]
+        if kinds:
+            lines.append(f"- **Documents associés**: {', '.join(k for k in kinds if k)}")
+    
+    if decision.get('summary'):
+        summary = decision['summary'][:200] + "..." if len(decision['summary']) > 200 else decision['summary']
+        lines.append(f"- **Sommaire**: {summary}")
+    
+    if decision.get('score'):
+        lines.append(f"- **Pertinence**: {decision['score']:.2f}")
+    
+    # Extraits
+    if decision.get('highlights'):
+        lines.append("")
+        lines.append("**Extraits**:")
+        for field_name, excerpts in decision['highlights'].items():
+            if excerpts and excerpts[0]:
+                lines.append(f"> {excerpts[0][:200]}...")
+                break
+    
+    lines.append("")
+    lines.append("---")
+    lines.append("")
 
 
 def format_search_results(data: Dict[str, Any]) -> str:
@@ -252,6 +579,11 @@ def format_search_results(data: Dict[str, Any]) -> str:
     lines.append(f"**Résultats par page**: {data.get('page_size', 0)}")
     lines.append(f"**Temps de recherche**: {data.get('took', 0)}ms")
     lines.append("")
+    if data.get('relaxed'):
+        lines.append("⚠️ **Recherche élargie** : la requête exacte ne donnait aucun résultat, "
+                     "l'API a relancé automatiquement une recherche plus lâche. "
+                     "Ces décisions ne contiennent pas forcément tous les termes demandés.")
+        lines.append("")
     
     results = data.get('results', [])
     if not results:
@@ -262,37 +594,30 @@ def format_search_results(data: Dict[str, Any]) -> str:
     lines.append("")
     
     for idx, decision in enumerate(results, 1):
-        lines.append(f"### {idx}. {decision.get('number', 'N/A')} - {decision.get('decision_date', 'N/A')}")
-        lines.append("")
-        lines.append(f"- **ID**: {decision.get('id')}")
-        lines.append(f"- **Chambre**: {decision.get('chamber', 'N/A')}")
-        lines.append(f"- **Solution**: {decision.get('solution', 'N/A')}")
-        
-        if decision.get('summary'):
-            summary = decision['summary'][:200] + "..." if len(decision['summary']) > 200 else decision['summary']
-            lines.append(f"- **Sommaire**: {summary}")
-        
-        if decision.get('score'):
-            lines.append(f"- **Pertinence**: {decision['score']:.2f}")
-        
-        # Extraits
-        if decision.get('highlights'):
-            lines.append("")
-            lines.append("**Extraits**:")
-            for field_name, excerpts in decision['highlights'].items():
-                if excerpts and excerpts[0]:
-                    lines.append(f"> {excerpts[0][:200]}...")
-                    break
-        
-        lines.append("")
-        lines.append("---")
-        lines.append("")
+        _format_result_item(lines, idx, decision)
     
     # Info de pagination
     if data.get('next_page'):
         page = data.get('page', 0)
         lines.append(f"*Pour voir plus de résultats, utilisez page={page + 1}*")
     
+    return "\n".join(lines)
+
+
+def format_export_results(data: Dict[str, Any]) -> str:
+    """Formatte un lot de l'export (liste de décisions sans requête) en Markdown."""
+    lines = ["# Liste de décisions Judilibre (export)", ""]
+    lines.append(f"**Total**: {data.get('total', 0)} décisions")
+    lines.append(f"**Lot**: {data.get('batch', 0)} (taille {data.get('batch_size', 0)})")
+    lines.append("")
+    results = data.get('results', [])
+    if not results:
+        lines.append("Aucune décision.")
+        return "\n".join(lines)
+    for idx, decision in enumerate(results, 1):
+        _format_result_item(lines, idx, decision)
+    if data.get('next_batch'):
+        lines.append(f"*Lot suivant : batch={data.get('batch', 0) + 1}*")
     return "\n".join(lines)
 
 
@@ -303,36 +628,58 @@ async def list_tools() -> List[Tool]:
         Tool(
             name="judilibre_search",
             description="""
-            Recherche des décisions de justice dans la base Judilibre (Cour de cassation et Cours d'appel).
+            Recherche des décisions de justice dans la base Judilibre (Cour de cassation, cours d'appel,
+            tribunaux judiciaires).
             
             Paramètres principaux:
-                - query: Texte de recherche (ex: "contrat de travail", "expropriation")
-                - chamber: Chambre(s) (ex: ["civ1", "civ2", "soc", "crim"])
-                - jurisdiction: Juridiction(s) (ex: ["cc", "ca"])
+                - query: Texte de recherche, obligatoire : sans query, la recherche renvoie 0 résultat
+                  (ex: "contrat de travail", "expropriation", ou un numéro de pourvoi "22-16.116").
+                  Des guillemets droits forment une expression exacte et rendent les autres mots obligatoires.
+                - operator: Combinaison des mots ("or" par défaut, "and", "exact").
+                  Avec sort="date", utiliser "and" : en "or", le tri par date renvoie les dernières décisions sans rapport avec la requête.
+                - field: Zones ou champs ciblés : "summary" (sommaire), "themes" (titrage), "visa", "text",
+                  "introduction", "expose", "moyens", "motivations", "dispositif", "annexes".
+                  Par défaut, tout le texte, sans sommaire ni titrage. field=["summary"] limite la recherche
+                  aux sommaires des arrêts publiés.
+                - chamber: Chambre(s). Cour de cassation : "pl" (assemblée plénière), "mi" (chambre mixte),
+                  "civ1", "civ2", "civ3", "comm", "soc", "cr" (criminelle), "creun" (chambres réunies),
+                  "ordo" (première présidence), "allciv" (toutes les chambres civiles), "other" (dont certains avis).
+                  Pour lister des décisions sans requête (tous les arrêts de chambre mixte d'une période),
+                  utiliser judilibre_export.
+                - jurisdiction: Juridiction(s) ("cc", "ca", "tj" ; liste : judilibre_get_taxonomy id="jurisdiction").
+                  Sans jurisdiction, seule la Cour de cassation est interrogée.
+                - location: Siège, avec jurisdiction (ex: jurisdiction=["ca"], location=["ca_paris"] ; tribunal judiciaire : "tj33063")
                 - date_start: Date de début (format: YYYY-MM-DD)
                 - date_end: Date de fin (format: YYYY-MM-DD)
                 - publication: Niveau de publication (ex: ["b", "r"])
                 - solution: Type de solution (ex: ["cassation", "rejet"])
-                - sort: Tri ("score", "scorepub", "date")
-                - order: Ordre ("asc", "desc")
-                - page: Numéro de page (commence à 0)
-                - page_size: Résultats par page (max 50)
+                - with_file_of_type: ignoré par l'API sur /search (même total avec ou sans) ; utiliser judilibre_export,
+                  qui l'applique. Valeurs : ("prep_rapp" rapport,
+                  "prep_avis" avis de l'avocat général, "prep_oral", "comm_comm" communiqué, "comm_note" note explicative,
+                  "comm_nora", "comm_lett", "comm_trad")
+                - sort: Tri ("scorepub" par défaut : pertinence et publication ; "score" ; "date")
+                - order: Ordre ("desc" par défaut, "asc")
+                - page: Numéro de page (commence à 0 ; 10 000 résultats au plus au total)
+                - page_size: Résultats par page (10 par défaut, max 50)
                 - format_markdown: true pour formater en Markdown, false pour JSON brut
                 
             Exemples:
                 - Recherche simple: {query="contrat de travail", page_size=10}
                 - Chambre sociale: {query="licenciement", chamber=["soc"], date_start="2023-01-01"}
-                - Décisions publiées: {chamber=["crim"], publication=["b"], sort="date"}
+                - Décisions publiées: {query="détention provisoire", operator="and", chamber=["cr"], publication=["b"], sort="date"}
+                - Assemblée plénière et chambre mixte: {query="arrêt", chamber=["pl", "mi"], date_start="2020-01-01", sort="date"}
+                - Arrêts avec rapport et avis: judilibre_export {chamber=["civ3"], with_file_of_type=["prep_rapp", "prep_avis"], order="desc"}
+                - Cour d'appel de Paris: {query="clause de non-concurrence", jurisdiction=["ca"], location=["ca_paris"]}
             """,
             inputSchema={
                 "type": "object",
                 "properties": {
                     "query": {"type": "string"},
-                    "field": {"type": "array", "items": {"type": "string"}},
+                    "field": {"type": "array", "items": {"type": "string", "enum": FIELD_CODES}},
                     "operator": {"type": "string", "enum": ["or", "and", "exact"]},
                     "type": {"type": "array", "items": {"type": "string"}},
                     "theme": {"type": "array", "items": {"type": "string"}},
-                    "chamber": {"type": "array", "items": {"type": "string"}},
+                    "chamber": CHAMBER_SCHEMA,
                     "formation": {"type": "array", "items": {"type": "string"}},
                     "jurisdiction": {"type": "array", "items": {"type": "string"}},
                     "location": {"type": "array", "items": {"type": "string"}},
@@ -346,6 +693,7 @@ async def list_tools() -> List[Tool]:
                     "page_size": {"type": "integer", "minimum": 1, "maximum": 50},
                     "particular_interest": {"type": "boolean"},
                     "resolve_references": {"type": "boolean"},
+                    "with_file_of_type": {"type": "array", "items": {"type": "string"}},
                     "format_markdown": {"type": "boolean"}
                 }
             }
@@ -358,10 +706,13 @@ async def list_tools() -> List[Tool]:
             Paramètres:
                 - id: Identifiant unique de la décision (obtenu via la recherche)
                 - resolve_references: true pour avoir les noms complets au lieu des codes
-                - highlight_query: Termes à surligner dans le texte
-                - format_markdown: true pour formater en Markdown
+                - query, operator: Termes à surligner dans le texte
+                - format_markdown: true (défaut) pour formater en Markdown, false pour le JSON brut
                 
-            Retourne le texte complet, les métadonnées, le sommaire, les thèmes, etc.
+            Retourne le texte complet découpé en zones (moyens, motivation, dispositif…), les
+            métadonnées, le sommaire et les titrages, les thèmes, le visa, les rapprochements,
+            la décision attaquée, la chronologie de l'affaire et les documents associés
+            (rapport du conseiller, avis de l'avocat général…).
             
             Exemples:
                 - {id="5fca7d162a251e6bf9c78514"}
@@ -380,26 +731,78 @@ async def list_tools() -> List[Tool]:
             }
         ),
         Tool(
+            name="judilibre_export",
+            description="""
+            Liste des décisions par filtres, sans requête textuelle (point d'entrée /export).
+            À utiliser pour les relevés : tous les arrêts de chambre mixte ou d'assemblée plénière
+            d'une période, tous les arrêts publiés d'une chambre, tous ceux qui ont un rapport.
+            judilibre_search, elle, exige une query.
+            
+            Paramètres:
+                - chamber, formation, type, theme, jurisdiction, location, publication, solution: filtres (listes),
+                  mêmes valeurs que judilibre_search ; sans jurisdiction, seule la Cour de cassation.
+                - with_file_of_type: documents associés (ex: ["prep_rapp"], ["comm_comm"])
+                - date_start, date_end: intervalle de dates (YYYY-MM-DD)
+                - date_type: "creation" (date de la décision, défaut) ou "update" (date de mise à jour)
+                - order: "asc" (défaut, chronologique) ou "desc"
+                - batch: numéro du lot, à partir de 0 (0 par défaut)
+                - batch_size: décisions par lot (50 par défaut, 1000 max ; 1000 décisions au plus au total)
+                - abridged: true (défaut) pour les métadonnées seulement, false pour les décisions complètes
+                
+            Exemples:
+                - Chambres mixtes depuis 2023: {chamber=["mi"], date_start="2023-01-01", order="desc"}
+                - Assemblée plénière, arrêts avec rapport: {chamber=["pl"], with_file_of_type=["prep_rapp"], order="desc"}
+            """,
+            inputSchema={
+                "type": "object",
+                "properties": {
+                    "type": {"type": "array", "items": {"type": "string"}},
+                    "theme": {"type": "array", "items": {"type": "string"}},
+                    "chamber": CHAMBER_SCHEMA,
+                    "formation": {"type": "array", "items": {"type": "string"}},
+                    "jurisdiction": {"type": "array", "items": {"type": "string"}},
+                    "location": {"type": "array", "items": {"type": "string"}},
+                    "publication": {"type": "array", "items": {"type": "string"}},
+                    "solution": {"type": "array", "items": {"type": "string"}},
+                    "date_start": {"type": "string"},
+                    "date_end": {"type": "string"},
+                    "date_type": {"type": "string", "enum": ["creation", "update"]},
+                    "order": {"type": "string", "enum": ["asc", "desc"]},
+                    "batch": {"type": "integer", "minimum": 0},
+                    "batch_size": {"type": "integer", "minimum": 1, "maximum": 1000},
+                    "abridged": {"type": "boolean"},
+                    "resolve_references": {"type": "boolean"},
+                    "with_file_of_type": {"type": "array", "items": {"type": "string"}},
+                    "particular_interest": {"type": "boolean"},
+                    "format_markdown": {"type": "boolean"}
+                }
+            }
+        ),
+        Tool(
             name="judilibre_get_taxonomy",
             description="""
             Récupère les listes de référence (taxonomies) utilisées par l'API.
             
             Catégories disponibles:
-                - jurisdiction: Types de juridictions (cc, ca, tj, etc.)
-                - chamber: Chambres (civ1, civ2, civ3, soc, crim, com, etc.)
+                - jurisdiction: Types de juridictions (cc, ca, tj…)
+                - chamber: Chambres (pl assemblée plénière, mi chambre mixte, civ1, civ2, civ3, comm, soc,
+                  cr criminelle, creun chambres réunies, ordo première présidence, allciv toutes les chambres civiles,
+                  other autre, dont certains avis)
                 - type: Types de décisions (arret, ordonnance, qpc, etc.)
                 - solution: Types de solutions (cassation, rejet, annulation, etc.)
                 - publication: Niveaux de publication (b, r, l, c)
                 - theme: Matières juridiques
                 - field: Champs de recherche disponibles
                 - formation: Types de formations
-                - location: Localisations des juridictions
+                - location: Sièges des juridictions (context_value="ca" ou "tj")
+                - filetype: Types de documents associés (rapport, avis, communiqué…)
+                - zones: Zones du texte des décisions
                 
             Paramètres:
                 - id: Catégorie à interroger (laisser vide pour voir toutes les catégories)
                 - key: Obtenir le nom complet d'un code
                 - value: Obtenir le code d'un nom
-                - context_value: Contexte (ex: "ca" pour les chambres de cour d'appel)
+                - context_value: Contexte, "cc" par défaut (ex: "ca" pour les chambres ou les sièges des cours d'appel)
                 
             Exemples:
                 - Lister toutes les catégories: {}
@@ -422,27 +825,38 @@ async def list_tools() -> List[Tool]:
             Récupère des statistiques sur la base de données Judilibre.
             
             Paramètres:
-                - keys: Dimensions d'agrégation (ex: "year,jurisdiction", "chamber,solution")
-                - jurisdiction: Filtrer par type de juridiction
-                - location: Filtrer par localisation
+                - keys: Dimensions d'agrégation, en liste (ex: ["year", "jurisdiction"]) ou en chaîne séparée par des virgules (ex: "year,jurisdiction")
+                - jurisdiction: Filtrer par type de juridiction ("cc", "ca", "tj", "tcom" ou "cph")
+                - location: Filtrer par siège (ex: ["ca_paris", "ca_rennes"])
                 - date_start: Date de début
                 - date_end: Date de fin
                 - particular_interest: Uniquement les décisions d'intérêt particulier
                 
-            Options pour 'keys': year, month, jurisdiction, source, location, theme, 
-                                  formation, chamber, solution, type, publication
+            Valeurs de 'keys' (acceptées par l'API) : jurisdiction, source, location, year, month, chamber,
+                                  formation, solution, type, nac, publication, filetype
+                                  (« themes » est annoncé par l'API mais renvoie une erreur 500)
                 
             Exemples:
                 - Statistiques globales: {}
-                - Par année: {keys="year"}
-                - Par juridiction et année: {keys="jurisdiction,year"}
+                - Par année: {keys=["year"]}
+                - Par juridiction et année: {keys=["jurisdiction", "year"]}
+                - Cours d'appel, par année: {keys=["year"], jurisdiction=["ca"]}
             """,
             inputSchema={
                 "type": "object",
                 "properties": {
-                    "keys": {"type": "string"},
-                    "jurisdiction": {"type": "string"},
-                    "location": {"type": "string"},
+                    "keys": {"anyOf": [
+                        {"type": "array", "items": {"type": "string", "enum": STATS_KEYS}},
+                        {"type": "string"}
+                    ]},
+                    "jurisdiction": {"anyOf": [
+                        {"type": "array", "items": {"type": "string"}},
+                        {"type": "string"}
+                    ]},
+                    "location": {"anyOf": [
+                        {"type": "array", "items": {"type": "string"}},
+                        {"type": "string"}
+                    ]},
                     "date_start": {"type": "string"},
                     "date_end": {"type": "string"},
                     "particular_interest": {"type": "boolean"}
@@ -475,12 +889,19 @@ async def call_tool(name: str, arguments: Any) -> Sequence[TextContent]:
             # Renommer particularInterest pour l'API
             if 'particular_interest' in arguments:
                 arguments['particularInterest'] = arguments.pop('particular_interest')
+            if 'chamber' in arguments:
+                arguments['chamber'] = normalize_chambers(arguments['chamber'])
+            file_filter_warning = ""
+            if 'with_file_of_type' in arguments:
+                arguments['withFileOfType'] = as_list(arguments.pop('with_file_of_type'))
+                file_filter_warning = ("⚠️ with_file_of_type est ignoré par l'API sur la recherche : "
+                                       "judilibre_export l'applique.\n\n")
             
             result = await make_api_request("/search", arguments)
             
             # Formatage du résultat
             if isinstance(result, dict) and "error" not in result and format_markdown:
-                formatted = format_search_results(result)
+                formatted = file_filter_warning + format_search_results(result)
                 return [TextContent(type="text", text=formatted)]
             
         elif name == "judilibre_get_decision":
@@ -488,17 +909,26 @@ async def call_tool(name: str, arguments: Any) -> Sequence[TextContent]:
             
             # Formatage du résultat
             if isinstance(result, dict) and "error" not in result and format_markdown:
+                # Le formatage inclut le texte intégral, découpé selon ses zones
                 formatted = format_decision_markdown(result)
-                # Ajouter le texte complet si disponible
-                if result.get('text'):
-                    formatted += "\n\n### Texte intégral\n\n"
-                    text = result['text']
-                    # Limiter à 5000 caractères pour éviter de surcharger
-                    if len(text) > 50000:
-                        formatted += text[:50000] + "\n\n[...texte tronqué...]"
-                    else:
-                        formatted += text
                 return [TextContent(type="text", text=formatted)]
+            
+        elif name == "judilibre_export":
+            if 'particular_interest' in arguments:
+                arguments['particularInterest'] = arguments.pop('particular_interest')
+            if 'chamber' in arguments:
+                arguments['chamber'] = normalize_chambers(arguments['chamber'])
+            if 'with_file_of_type' in arguments:
+                arguments['withFileOfType'] = as_list(arguments.pop('with_file_of_type'))
+            # Sans batch, l'API répond 400 ; métadonnées seules par défaut
+            arguments.setdefault('batch', 0)
+            arguments.setdefault('batch_size', 50)
+            arguments.setdefault('abridged', True)
+            
+            result = await make_api_request("/export", arguments)
+            
+            if isinstance(result, dict) and "error" not in result and format_markdown:
+                return [TextContent(type="text", text=format_export_results(result))]
             
         elif name == "judilibre_get_taxonomy":
             result = await make_api_request("/taxonomy", arguments)
@@ -507,6 +937,10 @@ async def call_tool(name: str, arguments: Any) -> Sequence[TextContent]:
             # Renommer particularInterest pour l'API
             if 'particular_interest' in arguments:
                 arguments['particularInterest'] = arguments.pop('particular_interest')
+            # L'API attend des tableaux : « jurisdiction,year » en chaîne renvoie une erreur 400
+            for list_param in ('keys', 'jurisdiction', 'location'):
+                if list_param in arguments:
+                    arguments[list_param] = as_list(arguments[list_param])
             
             result = await make_api_request("/stats", arguments)
             
