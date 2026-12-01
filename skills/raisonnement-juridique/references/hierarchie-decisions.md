@@ -8,11 +8,15 @@ L'autorité d'une décision de la Cour de cassation dépend de trois facteurs cu
 
 1. **La formation de jugement** : plus la formation est solennelle, plus la décision a d'autorité
 2. **La publication** : un arrêt publié au Bulletin a plus de poids qu'un arrêt non publié
-3. **La chronologie** : entre deux arrêts de même niveau, le plus récent prévaut
+3. **La chronologie** : entre deux arrêts de même niveau qui tranchent le même point en sens contraire, le plus récent prévaut ; une précision, une extension ou une exception ne remplace pas la règle
+
+Ces facteurs ordonnent la **lecture** et la **citation** des arrêts ; ils ne créent pas de règle de préséance. Deux réserves s'appliquent toujours :
+- **Le contenu décide** : entre deux arrêts contraires sur le même point, c'est ce qu'ils jugent et leur date qui comptent, pas leur rang ; un revirement peut venir d'une formation restreinte (arrêt F-B).
+- **La hiérarchie des normes passe avant** : une loi postérieure, une décision du Conseil constitutionnel (QPC), un arrêt de la CJUE ou de la CEDH peuvent priver d'objet n'importe quel arrêt, même d'assemblée plénière. Vérifie le texte applicable à la date du litige avant de t'appuyer sur un arrêt ancien.
 
 ### Formule de Pondération
 
-Pour évaluer le poids relatif d'une décision, on combine ces critères selon une pondération indicative :
+Pour évaluer le poids relatif d'une décision, on peut combiner ces critères selon une pondération **indicative**. Les coefficients de ce document sont des repères de lecture propres à cette capacité : aucune source officielle ne les fixe, ils n'ont pas de valeur normative et ne se citent pas.
 
 ```
 Poids = (Coefficient Formation) × (Coefficient Publication) × (Facteur Actualité)
@@ -30,13 +34,13 @@ Composition :
 - Les présidents et doyens des six chambres
 - Un conseiller par chambre ayant voix délibérative
 
-Cas de saisine :
-- Second pourvoi identique dans la même affaire (résistance des juges du fond)
-- Question de principe
-- À la demande du procureur général
-- Décision du Premier président ou du président de chambre initialement saisie
+Cas de saisine (art. L. 431-6 COJ) :
+- **Obligatoire** lorsque, après cassation d'un premier arrêt ou jugement, la décision de la juridiction de renvoi est attaquée par les mêmes moyens (résistance de la juridiction de renvoi)
+- **Possible** lorsque l'affaire pose une question de principe, notamment s'il existe des solutions divergentes entre les juges du fond, ou entre les juges du fond et la Cour de cassation
+- De droit si le procureur général le requiert avant l'ouverture des débats
+- Ordonnée par le Premier président ou par la chambre saisie
 
-**Effet juridique particulier** : Lorsque l'assemblée plénière statue après renvoi (second pourvoi), la juridiction de renvoi **doit se conformer** à la décision sur les points de droit jugés (art. L. 431-4 COJ).
+**Effet juridique particulier** : lorsque l'assemblée plénière casse et renvoie, la juridiction de renvoi **doit se conformer** à sa décision sur les points de droit jugés (art. L. 431-4, al. 2, COJ).
 
 #### Chambres Mixtes — 13 magistrats minimum
 **Coefficient : 9/10**
@@ -46,11 +50,15 @@ Composition (au moins 3 chambres) :
 - Les présidents et doyens des chambres concernées
 - Deux conseillers ayant voix délibérative pour chacune des chambres
 
-Cas de saisine :
-- Question relevant de la compétence de plusieurs chambres
-- Solutions divergentes devant plusieurs chambres
-- Partage des voix au sein de la chambre initialement saisie (obligatoire)
+Cas de saisine (art. L. 431-5 COJ) :
+- Question relevant normalement des attributions de plusieurs chambres
+- Question qui a reçu ou est susceptible de recevoir des solutions divergentes devant les chambres
+- Partage égal des voix au sein de la chambre initialement saisie (obligatoire)
 - À la demande du procureur général
+
+#### Avis de la Cour de cassation (art. L. 441-1 COJ)
+
+Avant de statuer sur une question de droit nouvelle, présentant une difficulté sérieuse et se posant dans de nombreux litiges, une juridiction du fond peut solliciter l'avis de la Cour. L'avis ne lie pas la juridiction qui l'a demandé (art. L. 441-3 COJ), mais il est publié et en pratique suivi. Il tranche la question posée, pas ses suites : c'est souvent sur les suites que les juges du fond se divisent ensuite. Il n'a pas de coefficient ci-dessous ; cite-le comme avis (« Cass., avis, [date], n° [xx-70.xxx] »).
 
 ### 2.2 Formations de Chambre
 
@@ -99,9 +107,9 @@ Cas de saisine :
 
 | Code | Libellé | Coefficient | Signification |
 |------|---------|-------------|---------------|
-| `b` | Publié au Bulletin | 10/10 | Arrêt de principe, jurisprudence établie |
-| `c` | Communiqué | 9/10 | Arrêt d'importance majeure, médiatisé |
-| `r` | Publié au Rapport | 8/10 | Arrêt significatif, sélectionné pour le rapport annuel |
+| `r` | Publié au Rapport | 10/10 | Arrêt significatif, sélectionné pour le rapport annuel |
+| `b` | Publié au Bulletin | 9/10 | Arrêt de principe, jurisprudence établie |
+| `c` | Communiqué | 8/10 | Arrêt d'importance majeure, médiatisé |
 | `l` | Publié aux Lettres de chambre | 6/10 | Intérêt doctrinal au sein de la chambre |
 | `n` | Non publié | 3/10 | Application d'une jurisprudence établie |
 
@@ -113,7 +121,7 @@ Un arrêt peut cumuler plusieurs indicateurs de publication. Par exemple :
 
 ## 4. Matrice de Pondération Combinée
 
-| Formation | Bulletin (b) | Communiqué (c) | Rapport (r) | Lettres (l) | Non publié (n) |
+| Formation | Rapport (r) | Bulletin (b) | Communiqué (c) | Lettres (l) | Non publié (n) |
 |-----------|--------------|----------------|-------------|-------------|----------------|
 | **Assemblée plénière** | 100 | 90 | 80 | 60 | 30 |
 | **Chambre mixte** | 90 | 81 | 72 | 54 | 27 |
@@ -128,11 +136,11 @@ Un arrêt peut cumuler plusieurs indicateurs de publication. Par exemple :
 ### Principe de l'Actualité Jurisprudentielle
 
 Entre deux décisions de même niveau hiérarchique sur une même question de droit :
-- **La décision la plus récente prévaut** (sauf revirement explicite d'une formation supérieure)
-- Un arrêt ancien mais jamais contredit reste valable
-- Un arrêt récent d'une formation inférieure ne renverse pas un arrêt ancien d'une formation supérieure
+- **La décision la plus récente prévaut** quand elle tranche le même point en sens contraire (sauf revirement explicite d'une formation supérieure) ; si elle précise la règle, l'étend ou y crée une exception, elle ne la remplace pas : le principe et l'exception datée s'appliquent ensemble
+- Un arrêt ancien mais jamais contredit reste valable, sauf si un texte postérieur ou une juridiction constitutionnelle ou européenne l'a privé d'objet
+- En principe, une chambre ne revient pas seule sur la solution d'une formation solennelle ; un arrêt de chambre contraire signale une évolution à vérifier (texte nouveau, faits différents, question voisine), pas une erreur à écarter
 
-### Coefficient d'Actualité Suggéré
+### Coefficient d'Actualité Suggéré (indicatif)
 
 | Ancienneté | Coefficient |
 |------------|-------------|
@@ -143,6 +151,8 @@ Entre deux décisions de même niveau hiérarchique sur une même question de dr
 | Plus de 20 ans | 0.7 |
 
 **Exception** : Un arrêt ancien confirmé par des arrêts récents conserve sa pleine actualité.
+
+Pour retracer l'évolution d'une solution dans le temps (revirements, précisions, exceptions, versions et renumérotations des textes), utiliser la capacité `chronologie-jurisprudentielle`.
 
 ## 6. Stratégie de Recherche Jurisprudentielle
 
@@ -163,8 +173,9 @@ Pour une question de droit donnée, **ne jamais limiter la recherche à une seul
 # 1. Recherche prioritaire : formations solennelles
 search_params_solennelles = {
     "query": "termes de recherche",
+    "operator": "and",  # indispensable avec un tri par date : sinon les mots sont combinés en OU
     "chamber": ["pl", "mi"],  # Assemblée plénière et chambres mixtes
-    "publication": ["b", "c"],     # Bulletin et communiqués prioritaires
+    "publication": ["r", "b", "c"],     # Rapport, Bulletin et communiqués prioritaires
     "sort": "date",
     "order": "desc"
 }
@@ -172,8 +183,9 @@ search_params_solennelles = {
 # 2. Recherche élargie : toutes chambres concernées
 search_params_chambres = {
     "query": "termes de recherche",
+    "operator": "and",
     "chamber": ["civ1", "civ2", "civ3", "comm", "soc"],  # Toutes chambres civiles
-    "publication": ["b"],
+    "publication": ["r", "b"],
     "sort": "date",
     "order": "desc"
 }
@@ -188,8 +200,8 @@ search_params_exhaustif = {
 ### 6.3 Ordre d'Analyse des Résultats
 
 1. **D'abord** : Décisions d'assemblée plénière et chambres mixtes (formations solennelles)
-2. **Ensuite** : Arrêts publiés au Bulletin des chambres pertinentes
-3. **Puis** : Arrêts publiés au Rapport ou avec communiqué
+2. **Ensuite** : Arrêts publiés au Rapport, puis au Bulletin, des chambres pertinentes
+3. **Puis** : Arrêts avec communiqué ou publiés aux Lettres de chambre
 4. **Enfin** : Arrêts non publiés (pour confirmer la constance de la jurisprudence)
 
 ## 7. Application au Raisonnement Juridique
@@ -202,17 +214,20 @@ Lorsque plusieurs arrêts traitent de la même question :
 2. **Mentionner** les arrêts de confirmation ultérieurs
 3. **Signaler** les éventuelles nuances selon les chambres
 
-**Exemple** :
-> « Il résulte d'un arrêt d'assemblée plénière du 6 octobre 2006 (n° 05-13.255, Bull. Ass. plén., n° 9), confirmé par de nombreux arrêts ultérieurs de la première chambre civile (notamment Civ. 1re, 28 nov. 2018, n° 17-14.356, Bull.) que... »
+**Gabarit** :
+> « Il résulte d'un arrêt d'assemblée plénière du [date] ([n°], [publication]), confirmé par des arrêts ultérieurs de la [chambre] ([chambre, date, n°]), que... »
+
+Ne cite un arrêt de confirmation qu'après avoir lu son sommaire : un numéro exact peut désigner un arrêt sur une autre question.
 
 ### 7.2 Gestion des Divergences Jurisprudentielles
 
 Si des arrêts divergents sont identifiés :
 
-1. **Vérifier les dates** : La position la plus récente l'emporte généralement
-2. **Comparer les formations** : Une chambre mixte tranche les divergences entre chambres
-3. **Analyser les faits** : La divergence peut être apparente si les situations factuelles diffèrent
-4. **Signaler l'incertitude** : Si le droit n'est pas fixé, l'indiquer dans la motivation
+1. **Vérifier les dates** : la position la plus récente l'emporte quand elle tranche le même point en sens contraire ; une précision ou une exception ne remplace pas la règle
+2. **Qualifier l'opposition** : deux chambres qui jugent le même point en sens contraire à la même époque, c'est une divergence ; une même chambre qui change de solution au fil du temps, c'est un revirement ; une juridiction de renvoi qui ne suit pas l'arrêt de cassation, c'est une résistance au sens strict, et si sa décision est attaquée par les mêmes moyens le renvoi en assemblée plénière est obligatoire (art. L. 431-6 COJ) ; des cours d'appel qui ne suivent pas une solution de la Cour, c'est une résistance au sens large ; ni l'une ni l'autre n'est une divergence entre chambres (voir la capacité `detection-divergences`)
+3. **Comparer les formations** : Une chambre mixte tranche les divergences entre chambres
+4. **Analyser les faits** : La divergence peut être apparente si les situations factuelles diffèrent
+5. **Signaler l'incertitude** : Si le droit n'est pas fixé, l'indiquer dans la motivation
 
 ### 7.3 Formulations Recommandées
 
@@ -259,9 +274,9 @@ Si des arrêts divergents sont identifiés :
 
 | Code | Publication |
 |------|-------------|
+| `r` | Publié au Rapport |
 | `b` | Publié au Bulletin |
 | `c` | Communiqué |
-| `r` | Publié au Rapport |
 | `l` | Publié aux Lettres de chambre |
 | `n` | Non publié |
 
@@ -273,12 +288,12 @@ Si des arrêts divergents sont identifiés :
 
 **Recherche recommandée** :
 ```
-query: "1242" OR "1384 alinéa 1" gardien chose
-chamber: ["pl", "mi", "civ2"]  # La 2e chambre civile est spécialisée
-publication: ["b"]
+judilibre_search(query="gardien chose responsabilité fait des choses", chamber=["pl", "mi", "civ2"], publication=["b"])
+# La 2e chambre civile est spécialisée. Les mots sont combinés en OU par défaut : pas de OR dans la requête.
+# Attention : avant 2016, l'art. 1242 visait le paiement au préjudice d'une saisie ; la règle est alors l'art. 1384, al. 1er.
 ```
 
-**Arrêt de référence** : Ass. plén., 29 mars 1991, Blieck (responsabilité du fait d'autrui)
+**Arrêt de référence** : à identifier par la recherche. Vérifie que l'arrêt célèbre que tu as en tête porte bien sur cette question : l'art. 1384, al. 1er ancien fonde à la fois la responsabilité du fait des choses et une responsabilité du fait d'autrui hors des cas énumérés par la loi, et les arrêts de principe de l'un et de l'autre sont souvent confondus.
 
 ### Exemple 2 : Bail commercial - Droit au renouvellement
 
@@ -286,9 +301,8 @@ publication: ["b"]
 
 **Recherche recommandée** :
 ```
-query: bail commercial renouvellement
-chamber: ["pl", "mi", "civ3"]  # La 3e chambre civile est compétente
-publication: ["b", "r"]
+judilibre_search(query="bail commercial renouvellement", chamber=["pl", "mi", "civ3"], publication=["b", "r"])
+# La 3e chambre civile est compétente.
 ```
 
 ### Exemple 3 : Contrat de travail - Qualification
@@ -297,12 +311,11 @@ publication: ["b", "r"]
 
 **Recherche recommandée** :
 ```
-query: subordination juridique contrat travail
-chamber: ["pl", "mi", "soc"]  # Chambre sociale
-publication: ["b"]
+judilibre_search(query="subordination juridique contrat de travail", chamber=["pl", "mi", "soc"], publication=["b"])
+# Chambre sociale.
 ```
 
-**Arrêt de référence** : Ass. plén., 4 mars 1983, Barrat (définition du lien de subordination)
+**Arrêt de référence** : à identifier par la recherche, puis à lire. En droit du travail, plusieurs arrêts célèbres de qualification portent sur des questions voisines : cite pour chaque question l'arrêt qui la tranche, après avoir lu son sommaire.
 
 ## 10. Points de Vigilance
 
@@ -310,7 +323,9 @@ publication: ["b"]
 
 - ✅ Inclure les formations solennelles dans chaque recherche
 - ✅ Vérifier la publication de chaque arrêt cité
-- ✅ Contrôler qu'un arrêt ancien n'a pas été infirmé
+- ✅ Vérifier chaque référence avant de la citer : numéro, date, formation **et objet** ; un arrêt célèbre cité sous une question voisine est une erreur de citation, même si le numéro existe
+- ✅ Avant de citer une décision de cour d'appel, vérifier qu'elle n'a pas été cassée (recherche sur son numéro, décisions liées)
+- ✅ Contrôler qu'un arrêt ancien n'a pas été abandonné (revirement), restreint, ou privé d'objet par un texte nouveau ; un arrêt ancien jamais remis en cause garde son autorité
 - ✅ Identifier la chambre compétente mais élargir la recherche
 - ✅ Croiser les résultats Judilibre avec les commentaires doctrinaux
 
@@ -318,7 +333,7 @@ publication: ["b"]
 
 - ❌ Se limiter à une seule chambre sans vérifier les formations solennelles
 - ❌ Citer un arrêt non publié comme fondement principal
-- ❌ Ignorer un arrêt d'assemblée plénière au profit d'un arrêt de chambre plus récent
+- ❌ Ignorer un arrêt d'assemblée plénière au profit d'un arrêt de chambre plus récent, sauf texte nouveau ou décision constitutionnelle ou européenne qui l'a privé d'objet
 - ❌ Omettre de vérifier l'actualité d'une jurisprudence ancienne
 - ❌ Confondre formation restreinte (3 juges) et arrêt de principe
 
