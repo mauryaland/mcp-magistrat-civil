@@ -1,6 +1,6 @@
 ---
 name: detection-divergences
-description: Détecte et qualifie les divergences de jurisprudence en droit français, entre chambres de la Cour de cassation, entre la Cour et les cours d'appel (résistance), ou entre cours d'appel sur une question que la Cour n'a pas tranchée. Utiliser dès qu'on demande si la jurisprudence est divisée ou contradictoire, si des chambres ou des cours d'appel jugent différemment, si une cour résiste à la Cour de cassation, s'il faut envisager une demande d'avis ou un renvoi en chambre mixte ou en assemblée plénière, ou pour vérifier une divergence signalée par un collègue ou la doctrine, même sans le mot divergence. Rend un rapport vérifiable (requêtes exactes, décisions lues, citations littérales, statut de chaque divergence). Pour l'évolution d'une même réponse dans le temps, utiliser plutôt chronologie-jurisprudentielle.
+description: Détecte et qualifie les divergences de jurisprudence en droit français, entre chambres de la Cour de cassation, entre la Cour et les cours d'appel (résistance), ou entre cours d'appel sur une question que la Cour n'a pas tranchée. Utiliser dès qu'on demande si la jurisprudence est divisée ou contradictoire, si des chambres ou des cours d'appel jugent différemment, si une cour résiste à la Cour de cassation, s'il faut envisager une demande d'avis ou un renvoi en chambre mixte ou en assemblée plénière, ou pour vérifier une divergence signalée par un collègue ou la doctrine, ou pour anticiper celles qu'un texte nouveau, un avis ou un revirement va faire naître, même sans le mot divergence. Rend un rapport vérifiable (requêtes exactes, décisions lues, citations littérales, statut de chaque divergence). Pour l'évolution d'une même réponse dans le temps, utiliser plutôt chronologie-jurisprudentielle.
 ---
 
 # Détection des divergences de jurisprudence
@@ -9,10 +9,11 @@ Il y a divergence quand deux juridictions tranchent **le même point de droit en
 
 Un modèle se trompe ici de façons prévisibles. Il prend deux décisions sur le même thème pour une divergence. Il juge sur l'aperçu d'un moteur de recherche. Il oublie que la Cour a déjà tranché, ou qu'un pourvoi peut être pendant. Il appelle divergence un revirement. Il croit qu'un arrêt de chambre mixte prouve une divergence entre chambres. Il compare des arrêts qui appliquent des versions différentes d'un texte. Il ne voit pas que la règle énoncée diffère alors que l'issue aurait été la même. Cette capacité donne la méthode pour éviter ces erreurs, et un format de rapport que des magistrats vérifient eux-mêmes, décision par décision.
 
-Trois usages :
+Quatre usages :
 - **Chercher** des divergences sur une question ou dans un domaine (cas le plus courant).
 - **Vérifier** une divergence signalée par une fiche, un collègue ou la doctrine.
 - **Faire le point** sur les divergences récentes entre chambres de la Cour (méthode A, étape A1).
+- **Anticiper** les questions sur lesquelles des divergences vont probablement naître, après un texte nouveau, un avis ou un revirement (méthode C).
 
 ## Articulation avec les autres capacités
 
@@ -98,10 +99,14 @@ Conseils tirés des essais (faits avec LibreJustice ; les leçons de méthode va
 - **Pour savoir quelles chambres appliquent un même article**, lance une recherche avec `legal_article` et lis `facets.seat` : chaque paire de chambres présentes est une paire candidate.
 - **Les rapports du conseiller et les avis de l'avocat général** sont listés dans `commentaries` (PDF). Ils exposent souvent les jurisprudences en présence. Ces PDF sont servis par un stockage distinct du site de la Cour : si un réseau filtré les bloque, dis-le dans les limites. Avec Judilibre, `judilibre_get_decision` les liste sous « Documents associés » quand l'arrêt en a (rapport, avis, communiqué, note explicative). La recherche `search_in: ["conclusions"]` n'a rien ramené pour la Cour.
 - **Les aperçus des résultats ne servent qu'à choisir quoi ouvrir.** Un aperçu machine a déjà prêté à un arrêt une règle que le texte traitait comme un motif surabondant.
+- **Les décisions d'appel citent un avis par sa date** (par exemple « l'avis récent de la Cour de Cassation du 07 janvier 2025 ») plus souvent que par son numéro : cherche-les par la date de l'avis et un mot du sujet. Cette recherche ramène beaucoup de décisions du même jour sans rapport : filtre par sujet, et départage par leur sujet deux avis rendus le même jour.
+- **Les décisions d'appel qui citent un avis le suivent presque toujours.** Lors des essais de novembre 2026, aucune des quelque 340 décisions qui en citaient un ne lui résistait ; les résistances trouvées ne le citaient pas. Cherche-les par la question, pas par la citation de l'avis.
+- **La décision qui sollicite un avis expose souvent les solutions contraires** des autres juridictions (cas d'école 9) : c'est le meilleur point d'entrée pour une divergence naissante.
+- **Un même numéro de rôle peut couvrir plusieurs décisions** (incident, caducité, médiation, fond) : vérifie ce que tranche celle que tu classes.
 
 ## Méthode A. Divergences entre chambres de la Cour de cassation
 
-**A1. Partir des formations solennelles.** Liste les arrêts de chambre mixte et d'assemblée plénière de la période, et les arrêts de renvoi. Pour chacun, lis l'arrêt et classe sa cause : divergence déclarée, divergence implicite, question relevant de plusieurs chambres, revirement motivé par les juges du fond ou la doctrine, question de principe. Note la composition (le premier président désigne les chambres qui siègent : elle dit quelles chambres sont concernées) et la chambre qui a demandé le renvoi. Quand l'arrêt est muet, lis le rapport, l'avis et le communiqué : c'est souvent là que la divergence est exposée. Cette étape donne les divergences résolues et les renvois pendants. Pour chaque divergence résolue, cherche ensuite les arrêts postérieurs des chambres concernées : reprennent-ils la solution, ou des dissidences réapparaissent-elles ?
+**A1. Partir des formations solennelles.** Liste les arrêts de chambre mixte et d'assemblée plénière de la période, et les arrêts de renvoi. Pour chacun, lis l'arrêt et classe sa cause : divergence déclarée, divergence implicite, question relevant de plusieurs chambres, revirement motivé par les juges du fond ou la doctrine, question de principe. Note les chambres qui forment la formation solennelle (elles disent quelles chambres sont concernées) et la chambre qui a demandé le renvoi. Quand l'arrêt est muet, lis le rapport, l'avis et le communiqué : c'est souvent là que la divergence est exposée. Cette étape donne les divergences résolues et les renvois pendants. Pour chaque divergence résolue, cherche ensuite les arrêts postérieurs des chambres concernées : reprennent-ils la solution, ou des dissidences réapparaissent-elles ?
 
 **A2. Chercher les alignements et les revirements qui citent une autre chambre.** Une chambre qui change sa jurisprudence pour rejoindre celle d'une autre résout une divergence sans formation solennelle. Une chambre qui abandonne une solution commune en crée une. Cherche les formules de l'outil ci-dessus, et les euphémismes (« interprétés », « incertitudes »), puis lis : l'arrêt cite en général les deux lignes, mais pas forcément les arrêts dissidents.
 
@@ -113,7 +118,7 @@ Conseils tirés des essais (faits avec LibreJustice ; les leçons de méthode va
 3. **le point est décisif** dans les deux arrêts ;
 4. **le moyen a été posé** : la Cour répond aux moyens. Une solution rendue sans que la qualification en cause ait été invoquée (cas d'école 2) n'exprime qu'imparfaitement une position sur cette qualification ;
 5. le **poids** des deux arrêts est comparable : formation et publication (FS-B, B+R, communiqué, contre F-D) ;
-6. **les deux arrêts ne forment pas une série** : vérifie s'ils se citent l'un l'autre, s'ils ont été rendus le même jour par la même formation, ou si l'un précise expressément la portée de l'autre ; dans ces cas, il s'agit le plus souvent d'une articulation voulue, pas d'une divergence.
+6. **les deux arrêts ne forment pas une série** : vérifie s'ils se citent l'un l'autre, s'ils ont été rendus le même jour par la même chambre, ou si l'un précise expressément la portée de l'autre ; dans ces cas, il s'agit le plus souvent d'une articulation voulue, pas d'une divergence.
 
 **A5. Qualifier et dater.** Déclarée, implicite, potentielle ou apparente ; résolue (par qui, quand) ou ouverte ; renvoi pendant ou non. Une divergence ouverte entre chambres est rare dans l'open data : la Cour la résout souvent vite, et elle devient surtout visible dans l'arrêt qui la tranche. Quand tu n'en trouves pas, dis-le, avec ce que tu as cherché.
 
@@ -127,18 +132,44 @@ Conseils tirés des essais (faits avec LibreJustice ; les leçons de méthode va
 
 **B4. Lire et comparer.** Ouvre en entier les candidats dont l'aperçu laisse penser qu'ils tranchent la question. Retiens une divergence seulement si les décisions tranchent la même question de droit, sous le même texte dans la même version, sur des faits comparables quant au point décisif, et si ce point est décisif dans chacune. Distingue la divergence de motifs de la divergence de dispositifs. Comme en A4, vérifie que les décisions ne se citent pas et ne relèvent pas d'une même série (même cour, même jour, mêmes parties). Compare aussi l'office du juge : un référé ou une ordonnance du conseiller de la mise en état ne pèse pas comme un arrêt au fond.
 
+**Droit transitoire.** Quand la question tient à l'application dans le temps d'un texte nouveau ou d'une abrogation, lis la disposition transitoire article par article, abrogation comprise : une clause qui ne règle le sort que d'une partie du texte laisse chaque cour choisir sa date (cas d'école 8). Note pour chaque décision la date qu'elle retient (contrôle, procès-verbal, acte notifié, date des faits, date de la décision). Deux critères différents peuvent donner la même issue sur certains faits et des issues contraires sur d'autres : ne compte une divergence de dispositifs que sur des faits où les critères s'opposent. Méfie-toi de la date de fin de version affichée par Légifrance pour un texte abrogé mais maintenu pour une seule catégorie : elle ne vaut que pour cette catégorie, et des cours l'ont appliquée à tous.
+
 **B5. Vérifier que la Cour n'a pas déjà statué sur l'arrêt d'appel.** Le sort de chaque arrêt cité (avec Judilibre, cherche les arrêts de la Cour postérieurs qui visent cet arrêt d'appel ; avec LibreJustice, `standing` et `case_chronology`) ; délais de pourvoi (un arrêt récent peut faire l'objet d'un pourvoi encore invisible) ; possibilité d'un pourvoi immédiat (articles 607 et 608 du code de procédure civile pour les arrêts qui ne mettent pas fin à l'instance). L'open data ne montre pas les pourvois pendants : dis-le.
 
-**B6. Classer.** Résistance ; divergence ouverte ; résolue a posteriori ; motifs seulement. Indices de résistance, qui restent des indices : la cour d'appel reprend mot pour mot un motif que la Cour a censuré ; la ligne de la Cour ne repose que sur des inédits (F-D) ; la cour d'appel écarte expressément la jurisprudence invoquée comme non transposable.
+**B6. Classer.** Résistance ; divergence ouverte ; résolue a posteriori ; motifs seulement. Indices de résistance, qui restent des indices : la cour d'appel reprend mot pour mot un motif que la Cour a censuré ; la ligne de la Cour ne repose que sur des inédits (F-D) ; la cour d'appel écarte expressément la jurisprudence invoquée comme non transposable ; elle déclare s'opposer à la Cour (cas d'école 5), ce qui est l'indice le plus net.
+
+## Méthode C. Anticiper les divergences
+
+Une divergence ne se prédit pas avec certitude, mais les lieux où elle naît se repèrent avant que les cours se divisent. Dans les relevés faits sur l'open data en novembre 2026 (une quarantaine d'avis de la Cour et leurs suites, une dizaine de divergences entre cours d'appel), presque toutes venaient de quatre situations.
+
+**C1. Un texte nouveau dans un contentieux de masse, sans disposition transitoire ou avec une disposition transitoire partielle.** Exemples : loi du 26 janvier 2024 sur les OQTF, décret du 2 juillet 2024 sur la rétention, loi du 27 juillet 2023 sur les baux (cas d'école 6), décret du 25 septembre 2017 sur le recouvrement en matière de travail dissimulé (cas d'école 8). Signaux lisibles dans le texte lui-même : un article transitoire qui ne couvre pas chaque disposition ; plusieurs dates concurrentes (loi et décret d'application, publication et entrée en vigueur) ; un régime maintenu pour une seule catégorie.
+
+**C2. Une réponse de la Cour : la divergence se déplace vers ses bords.** Un avis, un revirement ou un arrêt de principe tranche la question posée ; les juges du fond se divisent ensuite sur ses suites (cas d'école 6), sur un point voisin (cas d'école 9), sur le texte voisin (cas d'école 8), sur l'extension de la règle à un autre mécanisme (cas d'école 5 : de la confirmation à la prescription) ou sur l'application dans le temps d'un revirement. Lors des essais, ces divergences apparaissaient de 6 à 18 mois après la réponse.
+
+**C3. Un contentieux urgent, jugé à juge unique ou par ordonnance,** où la Cour arrive tard : rétention et éloignement des étrangers, conseiller de la mise en état, référé. Toutes les cours tranchent la même question au même moment, sans arrêt de la Cour pour les guider.
+
+**C4. Un accès à la Cour bloqué** : désistement du pourvoi, demande d'avis irrecevable ou non-lieu à avis, rejet non spécialement motivé, ligne de la Cour faite d'inédits (F-D). La question reste ouverte et les cours continuent de juger dans les deux sens.
+
+Un accélérateur : un **plaideur répétitif** (organisme de recouvrement, préfecture, établissement de crédit) porte les mêmes conclusions devant toutes les cours, et une formule de réponse se propage alors d'une cour à l'autre, mot pour mot : cherche-la par une requête exacte. Une même chambre peut aussi juger dans les deux sens selon que le moyen est soulevé ou non (cas d'école 8).
+
+**Veille.** Pour chaque événement de type C1 ou C2, écris la question qu'il ouvre, puis applique la méthode B à 6, 12 et 18 mois. Points d'entrée : les décisions qui sollicitent un avis ; les infirmations en série d'une même solution de première instance ; après un revirement publié, les décisions qui invoquent la sécurité juridique ou l'application dans le temps. Dans le rapport, une divergence anticipée reste une **divergence potentielle** tant qu'aucune décision contraire n'a été lue ; la méthode donne une liste de questions à surveiller, pas une probabilité.
+
+Requêtes types :
+- `judilibre_search(query="sollicite avis Cour de cassation question de droit nouvelle", operator="and", jurisdiction=["ca", "tj"], date_start=…, sort="date", order="desc")` : les demandes d'avis récentes et les solutions qu'elles recensent.
+- `judilibre_search(query="avis <date de l'avis> <mot du sujet>", operator="and", jurisdiction=["ca"], date_start=<lendemain de l'avis>)` : les décisions d'appel qui citent un avis.
+- `judilibre_search(query="<formule de réponse>", operator="exact", jurisdiction=["ca"])` : la propagation d'une formule.
+- Avec LibreJustice : `search_decisions` avec `seat: ["FR.CA"]`, `legal_article` sur le texte, `date_from` six mois après l'événement.
 
 ## Contrôles communs
 
-- **Lecture intégrale** de chaque décision citée ; les aperçus orientent seulement.
+- **Lecture intégrale** de chaque décision citée ; les aperçus orientent seulement. Aucun classement sur un extrait : lors des essais, la relecture intégrale de 45 décisions classées sur extrait a inversé deux camps et sorti trois décisions hors sujet.
 - **Statut de chaque référence** : *vérifiée* (trouvée, lue, elle dit ce que tu lui prêtes) ; *discordante* (elle existe mais désigne autre chose : erreur de citation, retire-la) ; *introuvable dans la couverture* (ne la cite pas, sans la dire inventée) ; *hors couverture* (antérieure au corpus ou non diffusée) ; *invérifiable*. Avant de conclure qu'une décision ou une position n'existe pas, regarde ce que la base couvre (`judilibre_get_stats(keys=["jurisdiction", "year"])`) : la diffusion des arrêts de cours d'appel est récente, et l'absence d'une décision dans l'open data ne prouve pas qu'elle n'existe pas.
 - **Même rigueur pour chaque camp** : présente chaque position avec le même soin et la même longueur, avec ses meilleures décisions, sans qualifier l'une d'erreur ; c'est le lecteur qui tranche.
 - **Confidentialité** : une requête ne contient jamais le nom d'une partie, une adresse, un numéro de dossier interne ou un fait qui identifie une affaire en cours ; cherche la question de droit.
 - **Citations exactes**, chacune d'un seul tenant, copiées du texte récupéré ; vérifie-les mécaniquement contre les textes lus avant de livrer.
 - **Même époque, même version du texte**, et date de chaque décision dans le rapport.
+- **Dates et versions contrôlées dans la décision même** : des cours citent une date de publication inexacte, ou la rédaction postérieure d'un texte qu'elles appliquent dans sa rédaction antérieure. Rapproche la date de chaque fait et de chaque acte de la version du texte.
+- **Aucun profilage des magistrats** : n'utilise jamais les données d'identité des magistrats ou des membres du greffe (nom, présidence, composition de la formation) pour évaluer, analyser, comparer ou prédire leurs pratiques. C'est un délit (art. L. 111-13, al. 3, COJ ; art. L. 10 CJA pour les juridictions administratives). Compare des décisions, des chambres et des cours, jamais des personnes ; ne relève ni la composition ni le nom des juges, même pour expliquer un changement de ligne.
 - **Sort** de chaque décision citée.
 - **Reproductibilité** : garde la requête exacte et les filtres de chaque recherche, le nombre de décisions qui passent les filtres et les décisions vues. Un classement par modèle de langue peut changer d'un jour à l'autre ; la recherche trouve des exemples, elle ne mesure ni la fréquence ni la part de chaque camp.
 - **Liens** : un lien officiel par décision. Pour la Cour et les cours d'appel, Judilibre (`https://www.courdecassation.fr/decision/<id>`, avec l'identifiant que renvoie `judilibre_search`) ; avec LibreJustice, son `url` ou `official_url`. Pour un article, le lien Légifrance daté.
@@ -158,8 +189,9 @@ Conseils tirés des essais (faits avec LibreJustice ; les leçons de méthode va
 
 - L'open data ne montre ni les pourvois pendants ni toutes les décisions des cours d'appel ; la diffusion de ces dernières est récente et inégale selon les années.
 - La recherche trouve des exemples, elle ne mesure ni la fréquence ni la part de chaque camp ; un rapport est un état de la recherche à sa date.
+- Anticiper (méthode C) donne des questions à surveiller, pas des probabilités : les quatre situations viennent d'un petit nombre de relevés, faits là où des divergences étaient attendues.
 - Le classement (résistance, divergence ouverte, motifs seulement) est une proposition à discuter, pas un constat : le rapport doit donner de quoi le contester décision par décision.
 
 ## Cas d'école
 
-Sept cas vérifiés sur l'open data (quatre sur les chambres de la Cour, trois sur les cours d'appel), avec pour chacun ses leçons et des requêtes types pour les serveurs du plugin, sont dans `references/cas-ecole.md`. Les renvois « cas d'école 1 » à « cas d'école 7 » de ce document y renvoient. Lis-le avant une première recherche, et chaque fois qu'un classement hésite (divergence déclarée ou implicite, résistance, divergence apparente, motifs seulement).
+Neuf cas vérifiés sur l'open data (quatre sur les chambres de la Cour, cinq sur les cours d'appel), avec pour chacun ses leçons et des requêtes types pour les serveurs du plugin, sont dans `references/cas-ecole.md`. Les renvois « cas d'école 1 » à « cas d'école 9 » de ce document y renvoient. Lis-le avant une première recherche, et chaque fois qu'un classement hésite (divergence déclarée ou implicite, résistance, divergence apparente, motifs seulement).
